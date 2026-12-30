@@ -39,9 +39,16 @@ priv fn link_script() -> str {
 /// The pieces inlined into the page.
 priv struct Assets {
     style: str
-    wasm_url: str
+    wasm: str
+    net: str
     canvas2d: str
     boot: str
+}
+
+/// Edits one spot in the minified runtime. A `blood-web` update that moves it stops the build.
+priv fn rewrite(source: str, from: str, to: str) -> str {
+    assert source.contains(from)
+    source.replace(from, to)
 }
 
 priv fn page(a: Assets) -> str {
@@ -64,9 +71,15 @@ priv fn page(a: Assets) -> str {
     <p class="lead">sorting and pathfinding, <mark>seeded</mark> and <mark>replayable</mark>.<br>
     the same link always plays the same run. written in <mark>Blood</mark>.</p>
     </header>
-    <div data-bw-island="pulse" data-bw-feat="net" data-bw-src="${a.wasm_url}"></div>
+    <div data-bw-island="pulse" data-bw-feat="net" data-bw-src="inline"></div>
     </main>
     $link
+    <script>
+    globalThis.pulseWasm = () => new Response(Uint8Array.from(atob('${a.wasm}'), (c) => c.charCodeAt(0)))
+    </script>
+    <script type="module">
+    ${a.net}
+    </script>
     <script type="module">
     ${a.canvas2d}
     </script>
@@ -91,17 +104,23 @@ pub fn main() fails { std.sys.IoError, std.Malformed } {
             style = style.replace("fonts/$name.woff2", data_url("font/woff2", font.view_of()))
         }
 
-        // Inline scripts cannot import by relative path, so the runtime's lazy chunk becomes a
-        // data URL. `location.origin` is "null" for a file opened from disk, so links resolve
-        // against the full address instead.
-        let net: str = text("${RUNTIME}blood-net.min.js")?.replace("location.origin).pathname", "location.href).pathname")
-        let net_url: str = data_url("text/javascript", std.bytes.of_str(net).view_of())
-        let boot: str = text("${RUNTIME}blood-boot.min.js")?.replace("./blood-net.min.js", net_url)
+        // In-app file previews often refuse `data:` requests and imports, and history changes,
+        // so nothing is fetched or imported: the module and the lazy chunk are inline.
+        let net: str = text("${RUNTIME}blood-net.min.js")?
+        net = rewrite(net, "export{J as createNet}", "globalThis.pulseNet={createNet:J}")
+        net = rewrite(
+            net,
+            "if(t)history.replaceState(null,\"\",e);else history.pushState(null,\"\",e);o.sendRoute(new URL(e,location.origin).pathname)",
+            "try{if(t)history.replaceState(null,\"\",e);else history.pushState(null,\"\",e)}catch{}",
+        )
+        let boot: str = text("${RUNTIME}blood-boot.min.js")?
+        boot = rewrite(boot, "import(\"./blood-net.min.js\")", "Promise.resolve(globalThis.pulseNet)")
+        boot = rewrite(boot, "await fetch(s,a);if(!g.ok)", "globalThis.pulseWasm();if(!g.ok)")
         let canvas2d: str = text("${RUNTIME}blood-canvas2d.min.js")?
 
         let wasm: Vec<u8> = std.sys.Fs.read("web/pulse.wasm")?
-        let wasm_url: str = data_url("application/wasm", wasm.view_of())
-        let html: str = page(Assets { style: style, wasm_url: wasm_url, canvas2d: canvas2d, boot: boot })
+        let wasm64: str = std.enc.base64_str(wasm.view_of(), .Standard)
+        let html: str = page(Assets { style: style, wasm: wasm64, net: net, canvas2d: canvas2d, boot: boot })
         std.sys.Fs.make_dir_all("dist")?
         std.sys.write_text("dist/pulse.html", html)?
     }

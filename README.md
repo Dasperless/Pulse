@@ -23,8 +23,9 @@ Then open `dist/pulse.html` in your browser.
 - JavaScript in the built page. A browser needs it to start WebAssembly and touch the page. It is
   the runtime of [`blood-web`](https://github.com/anomalyco/blood-web) (MIT), fetched at build
   time and not kept here, plus a few lines in `src/ui/site.blood` that pass the link's `#...` part
-  to the app and reload when it is edited. The build also rewrites one address lookup in that
-  runtime so links work for a file opened from disk.
+  to the app and reload when it is edited. The build also edits a few spots in that runtime and
+  inlines the WebAssembly, so the file works in previews that block `data:` requests or history
+  changes.
 
 `blood-web` calls itself experimental and very early.
 
