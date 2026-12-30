@@ -1,0 +1,81 @@
+/// The sorting trace: a flat list of step events that fully describes one run.
+/// Replaying the `Swap` and `Set` events on the initial array reproduces the sorted array.
+namespace pulse.events
+
+@derive(Copy, Eq, Show)
+pub enum Event {
+    /// The algorithm compared the elements at two positions.
+    Compare(u64, u64)
+    /// The elements at two distinct positions were exchanged.
+    Swap(u64, u64)
+    /// Position `.0` was overwritten with value `.1` (mergesort writes).
+    Set(u64, u64)
+    /// The element at this position is in its final place.
+    MarkSorted(u64)
+    /// Always last: total comparisons, swaps and writes.
+    Done(u64, u64, u64)
+}
+
+/// A caller-owned buffer that an algorithm appends events to.
+pub struct Trace {
+    pub events: Vec<Event>
+    pub comparisons: u64
+    pub swaps: u64
+    pub writes: u64
+}
+
+pub fn Trace.new() -> Trace {
+    Trace { events: [], comparisons: 0, swaps: 0, writes: 0 }
+}
+
+pub fn Trace.clear(mut t: Trace) {
+    t.events.clear()
+    t.comparisons = 0
+    t.swaps = 0
+    t.writes = 0
+}
+
+pub fn Trace.compare(mut t: Trace, i: u64, j: u64) {
+    t.comparisons += 1
+    t.events.push(.Compare(i, j))
+}
+
+pub fn Trace.swap(mut t: Trace, i: u64, j: u64) {
+    t.swaps += 1
+    t.events.push(.Swap(i, j))
+}
+
+pub fn Trace.set(mut t: Trace, i: u64, value: u64) {
+    t.writes += 1
+    t.events.push(.Set(i, value))
+}
+
+pub fn Trace.mark_sorted(mut t: Trace, i: u64) {
+    t.events.push(.MarkSorted(i))
+}
+
+pub fn Trace.done(mut t: Trace) {
+    t.events.push(.Done(t.comparisons, t.swaps, t.writes))
+}
+
+/// Applies one event to `xs`. `Compare`, `MarkSorted` and `Done` change nothing.
+pub fn apply(mut xs: [u64], e: Event) {
+    match e {
+        .Swap(i, j) => {
+            let tmp: u64 = xs[i]
+            xs[i] = xs[j]
+            xs[j] = tmp
+        }
+        .Set(i, value) => { xs[i] = value }
+        .Compare(_, _) => {}
+        .MarkSorted(_) => {}
+        .Done(_, _, _) => {}
+    }
+}
+
+/// Applies a whole trace to `xs`, which must be a copy of the array the trace was made from.
+pub fn replay(mut xs: [u64], events: [Event]) {
+    for e in events {
+        apply(mut xs, e)
+    }
+}
