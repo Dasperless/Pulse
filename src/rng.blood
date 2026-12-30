@@ -1,0 +1,60 @@
+/// Seeded, deterministic pseudo-random numbers (SplitMix64). The whole generator state is one
+/// `u64` owned by the caller, so there is no ambient randomness anywhere in Pulse.
+namespace pulse.rng
+
+pub struct Rng {
+    priv state: u64
+}
+
+pub fn Rng.new(seed: u64) -> Rng {
+    Rng { state: seed }
+}
+
+/// The next 64 bits of the stream. Arithmetic wraps by design.
+@overflow(wrap)
+pub fn Rng.next_u64(mut r: Rng) -> u64 {
+    r.state = r.state + 0x9E3779B97F4A7C15
+    let z: u64 = r.state
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+    z ^ (z >> 31)
+}
+
+/// A uniform value in the half-open range `[min, max)`.
+/// Values from the uneven tail of the `u64` range are redrawn, so there is no modulo bias.
+pub fn Rng.next_range(mut r: Rng, min: u64, max: u64) -> u64
+    requires min < max
+    ensures { v => v >= min && v < max }
+{
+    let span: u64 = max - min
+    let limit: u64 = std.u64.MAX - std.u64.MAX % span
+    loop {
+        let x: u64 = r.next_u64()
+        if x < limit { break min + x % span }
+    }
+}
+
+/// Fisher-Yates shuffle in place.
+pub fn Rng.shuffle(mut r: Rng, mut xs: [u64]) {
+    let n: u64 = xs.len()
+    if n < 2 { return }
+    for k in 0..n - 1 {
+        let i: u64 = n - 1 - k
+        let j: u64 = r.next_range(0, i + 1)
+        let tmp: u64 = xs[i]
+        xs[i] = xs[j]
+        xs[j] = tmp
+    }
+}
+
+/// The array for a seed: `len` values, each in `[0, bound)`.
+pub fn random_array(seed: u64, len: u64, bound: u64) -> Vec<u64>
+    requires bound >= 1
+{
+    let r: Rng = Rng.new(seed)
+    let out: Vec<u64> = []
+    for _ in 0..len {
+        out.push(r.next_range(0, bound))
+    }
+    out
+}

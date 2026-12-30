@@ -1,0 +1,187 @@
+/// Deterministic sorting algorithms. Each sorts `xs` in place and records every step in a
+/// caller-provided `pulse.events.Trace`. Nothing here reads a clock, draws randomness or does I/O.
+///
+/// Index bounds are stated as `requires` contracts on the helpers that touch the array.
+namespace pulse.sort
+
+@derive(Copy, Eq, Show)
+pub enum Algorithm {
+    Quicksort
+    Mergesort
+    Heapsort
+}
+
+/// Sorts `xs` with `algo`. The trace is cleared first and always ends with `Done`.
+pub fn sort(algo: Algorithm, mut xs: [u64], mut trace: pulse.events.Trace) {
+    trace.clear()
+    match algo {
+        .Quicksort => quicksort(mut xs, mut trace)
+        .Mergesort => mergesort(mut xs, mut trace)
+        .Heapsort => heapsort(mut xs, mut trace)
+    }
+    trace.done()
+}
+
+/// Records a comparison of positions `i` and `j` and returns whether `xs[i] < xs[j]`.
+pub fn less(xs: [u64], mut trace: pulse.events.Trace, i: u64, j: u64) -> bool
+    requires i < xs.len() && j < xs.len()
+{
+    trace.compare(i, j)
+    xs[i] < xs[j]
+}
+
+/// Exchanges two positions. A self-swap does nothing and records nothing.
+pub fn swap(mut xs: [u64], mut trace: pulse.events.Trace, i: u64, j: u64)
+    requires i < xs.len() && j < xs.len()
+{
+    if i == j { return }
+    let tmp: u64 = xs[i]
+    xs[i] = xs[j]
+    xs[j] = tmp
+    trace.swap(i, j)
+}
+
+priv fn set(mut xs: [u64], mut trace: pulse.events.Trace, i: u64, value: u64)
+    requires i < xs.len()
+{
+    xs[i] = value
+    trace.set(i, value)
+}
+
+// ---- Quicksort: three-way partition, middle pivot ----
+
+priv fn quicksort(mut xs: [u64], mut trace: pulse.events.Trace) {
+    quicksort_range(mut xs, mut trace, 0, xs.len())
+}
+
+/// Sorts the half-open range `[lo, hi)`. Recurses into the smaller side and loops on the larger,
+/// which keeps the stack depth logarithmic.
+priv fn quicksort_range(mut xs: [u64], mut trace: pulse.events.Trace, lo: u64, hi: u64)
+    requires lo <= hi && hi <= xs.len()
+{
+    loop (from: u64 = lo, to: u64 = hi) {
+        if to - from == 0 { break }
+        if to - from == 1 {
+            trace.mark_sorted(from)
+            break
+        }
+        // The pivot value always sits at `lt`, so every comparison names two real positions.
+        swap(mut xs, mut trace, from, from + (to - from) / 2)
+        let lt: u64 = from
+        let gt: u64 = to
+        let i: u64 = from + 1
+        while i < gt {
+            trace.compare(i, lt)
+            if xs[i] < xs[lt] {
+                swap(mut xs, mut trace, lt, i)
+                lt += 1
+                i += 1
+            } else if xs[i] > xs[lt] {
+                gt -= 1
+                swap(mut xs, mut trace, i, gt)
+            } else {
+                i += 1
+            }
+        }
+        // `[lt, gt)` equals the pivot and is final.
+        for k in lt..gt {
+            trace.mark_sorted(k)
+        }
+        if lt - from < to - gt {
+            quicksort_range(mut xs, mut trace, from, lt)
+            continue(gt, to)
+        } else {
+            quicksort_range(mut xs, mut trace, gt, to)
+            continue(from, lt)
+        }
+    }
+}
+
+// ---- Mergesort: top-down, stable, copies only the left run ----
+
+priv fn mergesort(mut xs: [u64], mut trace: pulse.events.Trace) {
+    mergesort_range(mut xs, mut trace, 0, xs.len())
+    for i in 0..xs.len() {
+        trace.mark_sorted(i)
+    }
+}
+
+priv fn mergesort_range(mut xs: [u64], mut trace: pulse.events.Trace, lo: u64, hi: u64)
+    requires lo <= hi && hi <= xs.len()
+{
+    if hi - lo < 2 { return }
+    let mid: u64 = lo + (hi - lo) / 2
+    mergesort_range(mut xs, mut trace, lo, mid)
+    mergesort_range(mut xs, mut trace, mid, hi)
+    merge(mut xs, mut trace, lo, mid, hi)
+}
+
+/// Merges the sorted runs `[lo, mid)` and `[mid, hi)`.
+/// `Compare` names the positions the two run heads held when the merge began.
+priv fn merge(mut xs: [u64], mut trace: pulse.events.Trace, lo: u64, mid: u64, hi: u64)
+    requires lo <= mid && mid <= hi && hi <= xs.len()
+{
+    let left: Vec<u64> = []
+    for k in lo..mid {
+        left.push(xs[k])
+    }
+    let l: u64 = 0
+    let r: u64 = mid
+    let out: u64 = lo
+    while l < left.len() && r < hi {
+        trace.compare(lo + l, r)
+        if xs[r] < left[l] {
+            set(mut xs, mut trace, out, xs[r])
+            r += 1
+        } else {
+            set(mut xs, mut trace, out, left[l])
+            l += 1
+        }
+        out += 1
+    }
+    // Whatever is left of the right run is already in place.
+    while l < left.len() {
+        set(mut xs, mut trace, out, left[l])
+        l += 1
+        out += 1
+    }
+}
+
+// ---- Heapsort: max-heap ----
+
+priv fn heapsort(mut xs: [u64], mut trace: pulse.events.Trace) {
+    let n: u64 = xs.len()
+    if n == 0 { return }
+    heapify(mut xs, mut trace)
+    for k in 0..n - 1 {
+        let end: u64 = n - 1 - k
+        swap(mut xs, mut trace, 0, end)
+        trace.mark_sorted(end)
+        sift_down(mut xs, mut trace, 0, end)
+    }
+    trace.mark_sorted(0)
+}
+
+/// Rearranges `xs` into a max-heap.
+pub fn heapify(mut xs: [u64], mut trace: pulse.events.Trace) {
+    let n: u64 = xs.len()
+    for k in 0..n / 2 {
+        sift_down(mut xs, mut trace, n / 2 - 1 - k, n)
+    }
+}
+
+/// Restores the heap property below `start`, within the first `end` positions.
+pub fn sift_down(mut xs: [u64], mut trace: pulse.events.Trace, start: u64, end: u64)
+    requires end <= xs.len()
+{
+    let root: u64 = start
+    while root < end / 2 {
+        let child: u64 = 2 * root + 1
+        if child + 1 < end && less(xs, mut trace, child, child + 1) {
+            child += 1
+        }
+        if !less(xs, mut trace, root, child) { break }
+        swap(mut xs, mut trace, root, child)
+        root = child
+    }
+}
