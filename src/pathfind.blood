@@ -1,0 +1,117 @@
+namespace pulse.pathfind
+
+@derive(Copy, Eq, Show)
+pub enum Search {
+    Bfs
+    Dijkstra
+    AStar
+    WeightedAStar
+}
+
+@derive(Copy, Eq, Ord)
+priv struct Node {
+    f: u64
+    h: u64
+    cell: u64
+}
+
+priv const UNSEEN: u64 = std.u64.MAX
+
+pub const WEIGHT: u64 = 2
+
+priv fn distance(a: u64, b: u64) -> u64 {
+    if a > b { a - b } else { b - a }
+}
+
+pub fn manhattan(width: u64, a: u64, b: u64) -> u64
+    requires width >= 1
+{
+    distance(a % width, b % width) + distance(a / width, b / width)
+}
+
+pub fn search(algo: Search, g: pulse.grid.Grid, mut trace: pulse.events.Trace) {
+    trace.clear()
+    match algo {
+        .Bfs => breadth_first(g, mut trace)
+        .Dijkstra => best_first(g, mut trace, 0)
+        .AStar => best_first(g, mut trace, 1)
+        .WeightedAStar => best_first(g, mut trace, WEIGHT)
+    }
+}
+
+priv fn breadth_first(g: pulse.grid.Grid, mut trace: pulse.events.Trace) {
+    let parent: Vec<u64> = Vec.filled(g.costs.len(), UNSEEN)
+    parent[g.start] = g.start
+    let queue: Vec<u64> = [g.start]
+    trace.frontier(g.start)
+    let head: u64 = 0
+    let visited: u64 = 0
+    while head < queue.len() {
+        let cell: u64 = queue[head]
+        head += 1
+        visited += 1
+        trace.visit(cell)
+        if cell == g.goal {
+            finish(g, mut trace, parent.view_of(), visited)
+            return
+        }
+        for next in pulse.grid.neighbours(g.width, g.height, cell) {
+            if g.costs[next] == pulse.grid.WALL || parent[next] != UNSEEN { continue }
+            parent[next] = cell
+            queue.push(next)
+            trace.frontier(next)
+        }
+    }
+    trace.path_done(false, 0, visited)
+}
+
+priv fn best_first(g: pulse.grid.Grid, mut trace: pulse.events.Trace, weight: u64) {
+    let n: u64 = g.costs.len()
+    let best: Vec<u64> = Vec.filled(n, UNSEEN)
+    let parent: Vec<u64> = Vec.filled(n, UNSEEN)
+    let closed: Vec<bool> = Vec.filled(n, false)
+    let open = std.BinaryHeap.new<std.Reverse<Node>>()
+    let first_h: u64 = weight * manhattan(g.width, g.start, g.goal)
+    best[g.start] = 0
+    parent[g.start] = g.start
+    open.push(std.Reverse.new(Node { f: first_h, h: first_h, cell: g.start }))
+    trace.frontier(g.start)
+    let visited: u64 = 0
+    while open.pop() is .Some(entry) {
+        let cell: u64 = entry.value.cell
+        if closed[cell] { continue }
+        closed[cell] = true
+        visited += 1
+        trace.visit(cell)
+        if cell == g.goal {
+            finish(g, mut trace, parent.view_of(), visited)
+            return
+        }
+        for next in pulse.grid.neighbours(g.width, g.height, cell) {
+            if g.costs[next] == pulse.grid.WALL || closed[next] { continue }
+            let cost: u64 = best[cell] + g.costs[next]
+            if cost >= best[next] { continue }
+            best[next] = cost
+            parent[next] = cell
+            let h: u64 = weight * manhattan(g.width, next, g.goal)
+            open.push(std.Reverse.new(Node { f: cost + h, h: h, cell: next }))
+            trace.frontier(next)
+        }
+    }
+    trace.path_done(false, 0, visited)
+}
+
+priv fn finish(g: pulse.grid.Grid, mut trace: pulse.events.Trace, parent: [u64], visited: u64) {
+    let back: Vec<u64> = [g.goal]
+    let cell: u64 = g.goal
+    let cost: u64 = 0
+    while cell != g.start {
+        cost += g.costs[cell]
+        cell = parent[cell]
+        back.push(cell)
+    }
+    for k in 0..back.len() {
+        trace.path(back[back.len() - 1 - k])
+    }
+    trace.path_done(true, cost, visited)
+}

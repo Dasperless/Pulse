@@ -1,0 +1,122 @@
+namespace pulse.site
+
+priv const FONTS: str = "web/fonts/"
+priv const RUNTIME: str = ".blood-web/js/"
+
+priv fn data_url(kind: str, bytes: [u8]) -> str {
+    "data:$kind;base64,${std.enc.base64_str(bytes, .Standard)}"
+}
+
+priv fn hex(bytes: [u8]) -> str {
+    let digits: str = "0123456789abcdef"
+    let out: str = ""
+    for b in bytes {
+        let hi: u64 = (b >> 4).to_u64()
+        let lo: u64 = (b & 15).to_u64()
+        out.push(digits[hi..hi + 1])
+        out.push(digits[lo..lo + 1])
+    }
+    out
+}
+
+priv fn link_script() -> str {
+    let fingerprint: str = hex(web.encode("").view_of()[0..8])
+    """
+    <script>
+    const bytes = new TextEncoder().encode(location.hash.slice(0, 200))
+    const hex = [bytes.length, 0, 0, 0, ...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')
+    document.querySelector('[data-bw-island]').setAttribute('data-bw-props', '$fingerprint' + hex)
+    addEventListener('hashchange', () => location.reload())
+    </script>
+    """
+}
+
+priv struct Assets {
+    style: str
+    wasm: str
+    net: str
+    canvas2d: str
+    boot: str
+    licence: str
+}
+
+priv fn rewrite(source: str, from: str, to: str) -> str {
+    assert source.contains(from)
+    source.replace(from, to)
+}
+
+priv fn page(a: Assets) -> str {
+    let link: str = link_script()
+    """
+    <!doctype html>
+    <!--
+    ${a.licence}
+    -->
+    <html lang="en">
+    <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Pulse</title>
+    <style>
+    ${a.style}
+    </style>
+    </head>
+    <body>
+    <main>
+    <header>
+    <h1><svg viewBox="0 0 34 48" aria-hidden="true"><path d="M17 0C25 14 34 23 34 31a17 17 0 0 1-34 0C0 23 9 14 17 0Z"/><path class="beat" d="M4 31h7l3-9 6 17 3-8h7"/></svg>Pulse</h1>
+    <p class="lead">sorting and pathfinding, <mark>seeded</mark> and <mark>replayable</mark>.<br>
+    the same link always plays the same run. written in <mark>Blood</mark>.</p>
+    </header>
+    <div data-bw-island="pulse" data-bw-feat="net" data-bw-src="inline"></div>
+    </main>
+    $link
+    <script>
+    globalThis.pulseWasm = () => new Response(Uint8Array.from(atob('${a.wasm}'), (c) => c.charCodeAt(0)))
+    </script>
+    <script type="module">
+    ${a.net}
+    </script>
+    <script type="module">
+    ${a.canvas2d}
+    </script>
+    <script type="module">
+    ${a.boot}
+    </script>
+    </body>
+    </html>
+    """
+}
+
+priv fn text(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text(path)?
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let style: str = "/*\n${text("${FONTS}OpenMono-OFL.txt")?}\n${text("${FONTS}anton-OFL.txt")?}*/\n${text("web/style.css")?}"
+        for name in ["anton", "openmono-regular-latin", "openmono-bold-latin", "openmono-cond-500"] {
+            let font: Vec<u8> = std.sys.Fs.read("${FONTS}$name.woff2")?
+            style = style.replace("fonts/$name.woff2", data_url("font/woff2", font.view_of()))
+        }
+
+        let net: str = text("${RUNTIME}blood-net.min.js")?
+        net = rewrite(net, "export{J as createNet}", "globalThis.pulseNet={createNet:J}")
+        net = rewrite(
+            net,
+            "if(t)history.replaceState(null,\"\",e);else history.pushState(null,\"\",e);o.sendRoute(new URL(e,location.origin).pathname)",
+            "try{if(t)history.replaceState(null,\"\",e);else history.pushState(null,\"\",e)}catch{}",
+        )
+        let boot: str = text("${RUNTIME}blood-boot.min.js")?
+        boot = rewrite(boot, "import(\"./blood-net.min.js\")", "Promise.resolve(globalThis.pulseNet)")
+        boot = rewrite(boot, "await fetch(s,a);if(!g.ok)", "globalThis.pulseWasm();if(!g.ok)")
+        let canvas2d: str = text("${RUNTIME}blood-canvas2d.min.js")?
+
+        let wasm: Vec<u8> = std.sys.Fs.read("web/pulse.wasm")?
+        let wasm64: str = std.enc.base64_str(wasm.view_of(), .Standard)
+        let licence: str = text(".blood-web/LICENSE")?
+        let html: str = page(Assets { style: style, wasm: wasm64, net: net, canvas2d: canvas2d, boot: boot, licence: licence })
+        std.sys.Fs.make_dir_all("dist")?
+        std.sys.write_text("dist/pulse.html", html)?
+    }
+}

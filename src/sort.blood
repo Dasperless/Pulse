@@ -1,7 +1,3 @@
-/// Deterministic sorting algorithms. Each sorts `xs` in place and records every step in a
-/// caller-provided `pulse.events.Trace`. Nothing here reads a clock, draws randomness or does I/O.
-///
-/// Index bounds are stated as `requires` contracts on the helpers that touch the array.
 namespace pulse.sort
 
 @derive(Copy, Eq, Show)
@@ -11,7 +7,6 @@ pub enum Algorithm {
     Heapsort
 }
 
-/// Sorts `xs` with `algo`. The trace is cleared first and always ends with `Done`.
 pub fn sort(algo: Algorithm, mut xs: [u64], mut trace: pulse.events.Trace) {
     trace.clear()
     match algo {
@@ -22,7 +17,6 @@ pub fn sort(algo: Algorithm, mut xs: [u64], mut trace: pulse.events.Trace) {
     trace.done()
 }
 
-/// Records a comparison of positions `i` and `j` and returns whether `xs[i] < xs[j]`.
 pub fn less(xs: [u64], mut trace: pulse.events.Trace, i: u64, j: u64) -> bool
     requires i < xs.len() && j < xs.len()
 {
@@ -30,7 +24,6 @@ pub fn less(xs: [u64], mut trace: pulse.events.Trace, i: u64, j: u64) -> bool
     xs[i] < xs[j]
 }
 
-/// Exchanges two positions. A self-swap does nothing and records nothing.
 pub fn swap(mut xs: [u64], mut trace: pulse.events.Trace, i: u64, j: u64)
     requires i < xs.len() && j < xs.len()
 {
@@ -48,14 +41,10 @@ priv fn set(mut xs: [u64], mut trace: pulse.events.Trace, i: u64, value: u64)
     trace.set(i, value)
 }
 
-// ---- Quicksort: three-way partition, middle pivot ----
-
 priv fn quicksort(mut xs: [u64], mut trace: pulse.events.Trace) {
     quicksort_range(mut xs, mut trace, 0, xs.len())
 }
 
-/// Sorts the half-open range `[lo, hi)`. Recurses into the smaller side and loops on the larger,
-/// which keeps the stack depth logarithmic.
 priv fn quicksort_range(mut xs: [u64], mut trace: pulse.events.Trace, lo: u64, hi: u64)
     requires lo <= hi && hi <= xs.len()
 {
@@ -65,7 +54,6 @@ priv fn quicksort_range(mut xs: [u64], mut trace: pulse.events.Trace, lo: u64, h
             trace.mark_sorted(from)
             break
         }
-        // The pivot value always sits at `lt`, so every comparison names two real positions.
         swap(mut xs, mut trace, from, from + (to - from) / 2)
         let lt: u64 = from
         let gt: u64 = to
@@ -83,7 +71,6 @@ priv fn quicksort_range(mut xs: [u64], mut trace: pulse.events.Trace, lo: u64, h
                 i += 1
             }
         }
-        // `[lt, gt)` equals the pivot and is final.
         for k in lt..gt {
             trace.mark_sorted(k)
         }
@@ -96,8 +83,6 @@ priv fn quicksort_range(mut xs: [u64], mut trace: pulse.events.Trace, lo: u64, h
         }
     }
 }
-
-// ---- Mergesort: top-down, stable, copies only the left run ----
 
 priv fn mergesort(mut xs: [u64], mut trace: pulse.events.Trace) {
     mergesort_range(mut xs, mut trace, 0, xs.len())
@@ -116,8 +101,6 @@ priv fn mergesort_range(mut xs: [u64], mut trace: pulse.events.Trace, lo: u64, h
     merge(mut xs, mut trace, lo, mid, hi)
 }
 
-/// Merges the sorted runs `[lo, mid)` and `[mid, hi)`.
-/// `Compare` names the positions the two run heads held when the merge began.
 priv fn merge(mut xs: [u64], mut trace: pulse.events.Trace, lo: u64, mid: u64, hi: u64)
     requires lo <= mid && mid <= hi && hi <= xs.len()
 {
@@ -139,15 +122,12 @@ priv fn merge(mut xs: [u64], mut trace: pulse.events.Trace, lo: u64, mid: u64, h
         }
         out += 1
     }
-    // Whatever is left of the right run is already in place.
     while l < left.len() {
         set(mut xs, mut trace, out, left[l])
         l += 1
         out += 1
     }
 }
-
-// ---- Heapsort: max-heap ----
 
 priv fn heapsort(mut xs: [u64], mut trace: pulse.events.Trace) {
     let n: u64 = xs.len()
@@ -162,7 +142,6 @@ priv fn heapsort(mut xs: [u64], mut trace: pulse.events.Trace) {
     trace.mark_sorted(0)
 }
 
-/// Rearranges `xs` into a max-heap.
 pub fn heapify(mut xs: [u64], mut trace: pulse.events.Trace) {
     let n: u64 = xs.len()
     for k in 0..n / 2 {
@@ -170,7 +149,6 @@ pub fn heapify(mut xs: [u64], mut trace: pulse.events.Trace) {
     }
 }
 
-/// Restores the heap property below `start`, within the first `end` positions.
 pub fn sift_down(mut xs: [u64], mut trace: pulse.events.Trace, start: u64, end: u64)
     requires end <= xs.len()
 {

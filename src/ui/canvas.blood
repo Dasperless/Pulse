@@ -1,0 +1,149 @@
+namespace pulse.ui
+
+pub const CANVAS_W: u64 = 1640
+pub const CANVAS_H: u64 = 1000
+
+priv const SHEET_BAR: u32 = 0
+priv const SHEET_SORTED: u32 = 1
+priv const SHEET_WALL: u32 = 2
+priv const SHEET_FRONTIER: u32 = 3
+priv const SHEET_W: u64 = 48
+
+priv const COMPARE: str = "#f6f2ea"
+priv const MOVING: str = "#d8bd85"
+priv const OPEN: str = "#161514"
+priv const VISITED: str = "#4a121b"
+priv const PATH: str = "#f6f2ea"
+priv const START: str = "#d8bd85"
+priv const GOAL: str = "#ff3352"
+priv const CURRENT: str = "#ff8a98"
+
+priv fn px(v: u64) -> f32 {
+    v.to_f64().to_f32()
+}
+
+priv fn build_sheet(mut c: web.Canvas2d, slot: u32, color: str) {
+    c.offscreen_begin(slot, SHEET_W.to_u32(), CANVAS_H.to_u32())
+    c.fill_style(color)
+    c.fill_rect(0.0, 0.0, px(SHEET_W), px(CANVAS_H))
+    let dots: Vec<f32> = []
+    loop (y: u64 = 0) {
+        if y >= CANVAS_H { break }
+        loop (x: u64 = 0) {
+            if x >= SHEET_W { break }
+            for k in 0..3u64 {
+                dots.push(px(x + (k * 2) % 6))
+                dots.push(px(y + k * 2))
+                dots.push(2.0)
+                dots.push(2.0)
+            }
+            continue(x + 6)
+        }
+        continue(y + 6)
+    }
+    c.fill_style("rgba(10, 10, 10, 0.55)")
+    c.fill_rects_batch(dots.view_of())
+    c.offscreen_end()
+}
+
+pub fn prepare(mut c: web.Canvas2d) {
+    build_sheet(mut c, SHEET_BAR, "#77736d")
+    build_sheet(mut c, SHEET_SORTED, "#dc1f3a")
+    build_sheet(mut c, SHEET_WALL, "#5c5853")
+    build_sheet(mut c, SHEET_FRONTIER, "#8c1b2c")
+}
+
+priv fn solid(mut c: web.Canvas2d, color: str, x: f32, y: f32, w: f32, h: f32) {
+    c.fill_style(color)
+    c.fill_rect(x, y, w, h)
+}
+
+priv fn dotted(mut c: web.Canvas2d, slot: u32, x: f32, y: f32, w: f32, h: f32) {
+    c.draw_offscreen_sub(slot, 0.0, 0.0, w, h, x, y, w, h)
+}
+
+pub fn paint(mut c: web.Canvas2d, s: pulse.session.Session) {
+    c.clear_rect(0.0, 0.0, px(CANVAS_W), px(CANVAS_H))
+    if s.height == 1 {
+        paint_bars(mut c, s)
+    } else {
+        paint_grid(mut c, s)
+    }
+}
+
+pub fn last_event(s: pulse.session.Session) -> Option<pulse.events.Event> {
+    if s.cursor == 0 { .None } else { .Some(s.trace.events[s.cursor - 1]) }
+}
+
+priv fn paint_bars(mut c: web.Canvas2d, s: pulse.session.Session) {
+    let n: u64 = s.values.len()
+    let slot: f32 = px(CANVAS_W) / px(n)
+    let top: u64 = 1
+    for v in s.values {
+        top = std.num.max(top, v)
+    }
+    let (compared_a, compared_b, moved_a, moved_b) = match last_event(s) {
+        .Some(e) => match e {
+            .Compare(i, j) => (i, j, n, n)
+            .Swap(i, j) => (n, n, i, j)
+            .Set(i, _) => (n, n, i, n)
+            _ => (n, n, n, n)
+        }
+        .None => (n, n, n, n)
+    }
+    for i in 0..n {
+        let h: f32 = std.num.max(4.0f32, px(s.values[i] + 1) / px(top + 1) * px(CANVAS_H - 24))
+        let x: f32 = px(i) * slot + slot * 0.1
+        let y: f32 = px(CANVAS_H) - h
+        let w: f32 = slot * 0.8
+        if i == moved_a || i == moved_b {
+            solid(mut c, MOVING, x, y, w, h)
+        } else if i == compared_a || i == compared_b {
+            solid(mut c, COMPARE, x, y, w, h)
+        } else if s.flags[i] & pulse.events.SORTED != 0 {
+            dotted(mut c, SHEET_SORTED, x, y, w, h)
+        } else {
+            dotted(mut c, SHEET_BAR, x, y, w, h)
+        }
+    }
+}
+
+priv fn paint_grid(mut c: web.Canvas2d, s: pulse.session.Session) {
+    let size: u64 = std.num.min(CANVAS_W / s.width, CANVAS_H / s.height)
+    let left: u64 = (CANVAS_W - size * s.width) / 2
+    let top: u64 = (CANVAS_H - size * s.height) / 2
+    let current: u64 = match last_event(s) {
+        .Some(e) => match e {
+            .Visit(i) => i
+            .Frontier(i) => i
+            .Path(i) => i
+            _ => std.u64.MAX
+        }
+        .None => std.u64.MAX
+    }
+    let start: u64 = s.width + 1
+    let goal: u64 = (s.height - 2) * s.width + s.width - 2
+    let side: f32 = px(size - 2)
+    for i in 0..s.values.len() {
+        let x: f32 = px(left + (i % s.width) * size)
+        let y: f32 = px(top + (i / s.width) * size)
+        let f: u64 = s.flags[i]
+        if i == goal {
+            solid(mut c, GOAL, x, y, side, side)
+        } else if i == start {
+            solid(mut c, START, x, y, side, side)
+        } else if i == current {
+            solid(mut c, CURRENT, x, y, side, side)
+        } else if f & pulse.events.ON_PATH != 0 {
+            solid(mut c, PATH, x, y, side, side)
+        } else if f & pulse.events.VISITED != 0 {
+            solid(mut c, VISITED, x, y, side, side)
+        } else if f & pulse.events.FRONTIER != 0 {
+            dotted(mut c, SHEET_FRONTIER, x, y, side, side)
+        } else if s.values[i] == pulse.grid.WALL {
+            dotted(mut c, SHEET_WALL, x, y, side, side)
+        } else {
+            solid(mut c, OPEN, x, y, side, side)
+        }
+    }
+}

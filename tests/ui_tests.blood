@@ -1,0 +1,64 @@
+namespace pulse.ui_tests
+
+test "property: a link round-trips every setup" {
+    verify.property(.{ seed: 31, trials: 300, name: "link" }) { mut t =>
+        let algo: u64 = t.pick(pulse.ui.ALGOS)
+        let preset: u64 = if pulse.ui.is_sort(algo) { 0 } else { t.pick(pulse.ui.PRESETS) }
+        let setup: pulse.ui.Setup = pulse.ui.Setup { seed: t.pick_any(), algo: algo, preset: preset }
+        pulse.ui.parse_hash(pulse.ui.hash_for(setup)) == setup
+    }
+}
+
+test "a missing or malformed link falls back to the defaults" {
+    let plain: pulse.ui.Setup = pulse.ui.Setup { seed: 42, algo: 0, preset: 0 }
+    assert pulse.ui.parse_hash("") == plain
+    assert pulse.ui.parse_hash("#seed=abc&algo=zzz&preset=") == plain
+    assert pulse.ui.parse_hash("#seed=18446744073709551616") == plain
+    assert pulse.ui.parse_hash("#seed=18446744073709551615").seed == std.u64.MAX
+}
+
+priv fn fresh(algo: u64) -> pulse.ui.State {
+    pulse.ui.start(pulse.ui.Setup { seed: 42, algo: algo, preset: 0 })
+}
+
+test "playback advances on ticks, stops at the end and restarts from the top" {
+    let s: pulse.ui.State = fresh(0)
+    let total: u64 = s.session.trace.events.len()
+    let _ = pulse.ui.update(mut s, .Speed(10))
+    let _ = pulse.ui.update(mut s, .Tick)
+    assert s.session.cursor == 0
+    let _ = pulse.ui.update(mut s, .Toggle)
+    let _ = pulse.ui.update(mut s, .Tick)
+    assert s.session.cursor == 32
+    for _ in 0..100u64 {
+        let _ = pulse.ui.update(mut s, .Tick)
+    }
+    assert s.session.cursor == total && !s.playing
+    let _ = pulse.ui.update(mut s, .Toggle)
+    assert s.session.cursor == 0 && s.playing
+}
+
+test "stepping and scrubbing pause and stay inside the trace" {
+    let s: pulse.ui.State = fresh(3)
+    let total: u64 = s.session.trace.events.len()
+    let _ = pulse.ui.update(mut s, .Back)
+    assert s.session.cursor == 0
+    let _ = pulse.ui.update(mut s, .Toggle)
+    let _ = pulse.ui.update(mut s, .Forward)
+    assert s.session.cursor == 1 && !s.playing
+    let _ = pulse.ui.update(mut s, .Scrub(total + 9))
+    assert s.session.cursor == total
+    let (stamp, _) = pulse.ui.status(s)
+    assert stamp == "path found"
+}
+
+test "a half-typed seed keeps the current run and only a new run changes the link" {
+    let s: pulse.ui.State = fresh(1)
+    assert !pulse.ui.update(mut s, .Forward)
+    assert !pulse.ui.update(mut s, .SeedTyped("12x"))
+    assert s.setup.seed == 42 && s.session.cursor == 1 && s.seed_text == "12x"
+    assert pulse.ui.update(mut s, .SeedTyped("12"))
+    assert s.setup.seed == 12 && s.session.cursor == 0
+    assert pulse.ui.update(mut s, .Pick(5))
+    assert pulse.ui.hash_for(s.setup) == "#seed=12&algo=astar&preset=maze"
+}
