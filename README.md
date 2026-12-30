@@ -21,6 +21,9 @@ Then open `dist/pulse.html` directly, or serve the source files:
 python3 -m http.server -d web 8000   # http://localhost:8000
 ```
 
+The look follows [blood-lang.org](https://blood-lang.org/). The OpenMono and Anton fonts in
+`web/fonts/` are under the SIL Open Font License, included beside them.
+
 ## Test
 
 ```sh

@@ -5,13 +5,28 @@ const ALGOS = ['quicksort', 'mergesort', 'heapsort', 'bfs', 'dijkstra', 'astar',
 const PRESETS = ['maze', 'rooms', 'random']
 const MAX_SEED = (1n << 64n) - 1n
 const FLAG = { sorted: 1, frontier: 2, visited: 4, path: 8 }
+// Ink on black: off-white dots for what is untouched, crimson for what is done.
 const COLOR = {
-  bar: '#5b8def', sorted: '#3fbf7f', compare: '#f2c14e', swap: '#ef6a5b',
-  open: '#232b34', wall: '#07090b', frontier: '#3b6ea8', visited: '#274a73',
-  path: '#f2c14e', start: '#3fbf7f', goal: '#ef6a5b', current: '#ffffff',
+  bar: '#77736d', sorted: '#dc1f3a', compare: '#f6f2ea', swap: '#d8bd85',
+  open: '#161514', wall: '#5c5853', frontier: '#8c1b2c', visited: '#4a121b',
+  path: '#f6f2ea', start: '#d8bd85', goal: '#ff3352', current: '#ff8a98',
+}
+// Which colours are printed as a dot screen instead of solid ink.
+const DITHERED = new Set(['bar', 'wall', 'sorted', 'frontier'])
+
+const ABOUT = {
+  quicksort: ['quicksort', 'picks a pivot and splits around it. equal values are finished in one pass.'],
+  mergesort: ['mergesort', 'sorts each half, then merges them by writing values back in order.'],
+  heapsort: ['heapsort', 'builds a max-heap, then moves the largest value to the end, again and again.'],
+  bfs: ['breadth-first', 'spreads out one ring at a time. on equal costs, the first path found is shortest.'],
+  dijkstra: ['dijkstra', 'always expands the cheapest cell so far. it finds a cheapest path.'],
+  astar: ['a*', 'adds a distance estimate, so it looks toward the goal first. still a cheapest path.'],
+  wastar: ['weighted a*', 'doubles the estimate. usually looks at less, and pays at most twice the best cost.'],
 }
 
 const $ = (id) => document.getElementById(id)
+const checked = (name) => document.querySelector(`input[name="${name}"]:checked`).value
+const check = (name, value) => { document.querySelector(`input[name="${name}"][value="${value}"]`).checked = true }
 const canvas = $('stage')
 const ctx = canvas.getContext('2d')
 
@@ -61,8 +76,11 @@ function start(setup) {
   const session = pulse.init(setup.seed, setup.algo, setup.preset)
   const trace = session.exportTrace()
   run = { session, trace, total: trace.length / Pulse.WORDS, algo: setup.algo, totals: countsFor(trace), playing: false }
-  $('algo').value = ALGOS[setup.algo]
-  $('preset').value = PRESETS[setup.preset]
+  check('algo', ALGOS[setup.algo])
+  check('preset', PRESETS[setup.preset])
+  const [title, about] = ABOUT[ALGOS[setup.algo]]
+  $('title').textContent = title
+  $('about').textContent = about
   $('seed').value = String(setup.seed)
   $('preset-field').hidden = isSort(setup.algo)
   $('scrub').max = run.total
@@ -80,8 +98,8 @@ function go(setup) {
 function formSetup() {
   return {
     seed: parseSeed($('seed').value.trim()) ?? readHash().seed,
-    algo: ALGOS.indexOf($('algo').value),
-    preset: PRESETS.indexOf($('preset').value),
+    algo: ALGOS.indexOf(checked('algo')),
+    preset: PRESETS.indexOf(checked('preset')),
   }
 }
 
@@ -115,17 +133,40 @@ function fitCanvas() {
   }
 }
 
+const patterns = new Map()
+
+/** A fill for a palette entry: solid, or a dot screen over a darker shade of the same ink. */
+function ink(key) {
+  const scale = window.devicePixelRatio || 1
+  if (!DITHERED.has(key)) return COLOR[key]
+  const id = `${key}@${scale}`
+  if (!patterns.has(id)) {
+    const tile = document.createElement('canvas')
+    const px = Math.max(1, Math.round(scale))
+    tile.width = tile.height = px * 3
+    const g = tile.getContext('2d')
+    g.fillStyle = COLOR[key]
+    g.fillRect(0, 0, tile.width, tile.height)
+    g.fillStyle = 'rgba(10, 10, 10, 0.55)'
+    g.fillRect(0, 0, px, px)
+    g.fillRect(px * 2, px, px, px)
+    g.fillRect(px, px * 2, px, px)
+    patterns.set(id, ctx.createPattern(tile, 'repeat'))
+  }
+  return patterns.get(id)
+}
+
 function drawBars(values, flags, event) {
   const { width: w, height: h } = canvas
   const slot = w / values.length
   const max = Math.max(1, ...values)
   values.forEach((v, i) => {
-    let color = flags[i] & FLAG.sorted ? COLOR.sorted : COLOR.bar
-    if (event?.tag === 'compare' && (i === event.a || i === event.b)) color = COLOR.compare
-    if (event?.tag === 'swap' && (i === event.a || i === event.b)) color = COLOR.swap
-    if (event?.tag === 'set' && i === event.a) color = COLOR.swap
+    let key = flags[i] & FLAG.sorted ? 'sorted' : 'bar'
+    if (event?.tag === 'compare' && (i === event.a || i === event.b)) key = 'compare'
+    if (event?.tag === 'swap' && (i === event.a || i === event.b)) key = 'swap'
+    if (event?.tag === 'set' && i === event.a) key = 'swap'
     const bar = Math.max(2, ((v + 1) / (max + 1)) * (h - 12))
-    ctx.fillStyle = color
+    ctx.fillStyle = ink(key)
     ctx.fillRect(i * slot + slot * 0.1, h - bar, slot * 0.8, bar)
   })
 }
@@ -137,27 +178,39 @@ function drawGrid(values, flags, event) {
   const top = (canvas.height - size * rows) / 2
   const current = event && ['visit', 'frontier', 'path'].includes(event.tag) ? event.a : -1
   values.forEach((cost, i) => {
-    let color = cost === 0 ? COLOR.wall : COLOR.open
-    if (flags[i] & FLAG.frontier) color = COLOR.frontier
-    if (flags[i] & FLAG.visited) color = COLOR.visited
-    if (flags[i] & FLAG.path) color = COLOR.path
-    if (i === current) color = COLOR.current
-    if (i === cols + 1) color = COLOR.start
-    if (i === (rows - 2) * cols + cols - 2) color = COLOR.goal
-    ctx.fillStyle = color
+    let key = cost === 0 ? 'wall' : 'open'
+    if (flags[i] & FLAG.frontier) key = 'frontier'
+    if (flags[i] & FLAG.visited) key = 'visited'
+    if (flags[i] & FLAG.path) key = 'path'
+    if (i === current) key = 'current'
+    if (i === cols + 1) key = 'start'
+    if (i === (rows - 2) * cols + cols - 2) key = 'goal'
+    ctx.fillStyle = ink(key)
     ctx.fillRect(left + (i % cols) * size, top + Math.floor(i / cols) * size, Math.ceil(size) - 1, Math.ceil(size) - 1)
   })
 }
 
-function statusText(k, event) {
+/** Fills the status line: a red stamp for how the run ended, then the counters. */
+function showStatus(k, event) {
   const [a, b, c] = run.totals.map((t) => t[k])
   const counts = isSort(run.algo)
     ? `${a} comparisons, ${b} swaps, ${c} writes`
     : `${a} cells visited, ${b} queued, ${c} on the path`
-  let end = ''
-  if (event?.tag === 'done') end = ' · sorted'
-  if (event?.tag === 'pathDone') end = event.a ? ` · path found, cost ${event.b}` : ' · no path to the goal'
-  return `Step ${k} of ${run.total} · ${counts}${end}`
+  let stamp = null
+  let note = ''
+  if (event?.tag === 'done') stamp = 'sorted'
+  if (event?.tag === 'pathDone') {
+    stamp = event.a ? 'path found' : 'no path'
+    note = event.a ? ` cost ${event.b}.` : ' the goal cannot be reached.'
+  }
+  const text = `${stamp ? `${note} ` : ''}step ${k} of ${run.total} · ${counts}`
+  const parts = [text]
+  if (stamp) {
+    const mark = document.createElement('mark')
+    mark.textContent = stamp
+    parts.unshift(mark)
+  }
+  $('status').replaceChildren(...parts)
 }
 
 function drawLegend() {
@@ -182,8 +235,8 @@ function render() {
   if (isSort(run.algo)) drawBars(values, flags, event)
   else drawGrid(values, flags, event)
   $('scrub').value = k
-  $('play').textContent = run.playing ? 'Pause' : 'Play'
-  $('status').textContent = statusText(k, event)
+  $('play').textContent = run.playing ? 'pause' : 'play ▸'
+  showStatus(k, event)
 }
 
 let last = null
@@ -216,8 +269,9 @@ async function wasmBytes() {
 
 async function main() {
   pulse = await Pulse.load(await wasmBytes())
-  $('algo').addEventListener('change', () => go(formSetup()))
-  $('preset').addEventListener('change', () => go(formSetup()))
+  for (const radio of document.querySelectorAll('input[type="radio"]')) {
+    radio.addEventListener('change', () => go(formSetup()))
+  }
   $('seed').addEventListener('change', () => go(formSetup()))
   $('setup').addEventListener('submit', (e) => { e.preventDefault(); go(formSetup()) })
   $('reseed').addEventListener('click', () => {
@@ -229,7 +283,8 @@ async function main() {
   $('forward').addEventListener('click', () => jump(run.session.cursor() + 1))
   $('scrub').addEventListener('input', () => jump(Number($('scrub').value)))
   addEventListener('keydown', (e) => {
-    if (e.target.closest('input, select, button')) return
+    // A tab keeps focus after a click; space should still play from there.
+    if (e.target.closest('input, button') && !(e.target.type === 'radio' && e.key === ' ')) return
     if (e.key === ' ') { e.preventDefault(); setPlaying(!run.playing) }
     if (e.key === 'ArrowLeft') jump(run.session.cursor() - 1)
     if (e.key === 'ArrowRight') jump(run.session.cursor() + 1)
