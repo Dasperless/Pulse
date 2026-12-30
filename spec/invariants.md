@@ -36,7 +36,8 @@ cannot express "less than this array's length".
 ## Verified in Milestone 2 (`tests/session_tests.blood`, `tests/ui_tests.blood`)
 
 1. **Batch independence:** any split of `step(n)` calls reaches the same state as one call.
-2. **Scrubbing:** `seek(k)`, forwards or backwards, equals replaying the first `k` events.
+2. **Scrubbing:** `seek(k)`, forwards or backwards, equals one straight run of `k` steps, and a finished
+   run satisfies the sort or path end state.
 3. **Determinism:** the same seed gives the same trace words, pinned by golden digests for seed 42.
 4. **App logic:** links round-trip every setup; playback, stepping and scrubbing stay inside the trace.
 

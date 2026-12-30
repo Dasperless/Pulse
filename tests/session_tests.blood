@@ -1,4 +1,3 @@
-/// Invariant tests for `pulse.session`, the replayable run behind the browser app.
 namespace pulse.session_tests
 
 priv fn open(seed: u64, algo: u64, preset: u64) -> pulse.session.Session {
@@ -9,11 +8,8 @@ priv fn open(seed: u64, algo: u64, preset: u64) -> pulse.session.Session {
     s
 }
 
-/// Words per event: a tag and up to three operands.
 priv const WORDS: u64 = 4
 
-/// The trace as `[tag, a, b, c]` words per event, the form the golden digests are taken over.
-/// Tags follow the declaration order of `pulse.events.Event`.
 priv fn encoded(s: pulse.session.Session) -> Vec<u32> {
     let out: Vec<u32> = []
     for e in s.trace.events {
@@ -40,43 +36,100 @@ priv fn words(e: pulse.events.Event) -> (u64, u64, u64, u64) {
     }
 }
 
-/// The state after the first `k` events, computed directly from the events.
-priv fn replayed(s: pulse.session.Session, k: u64) -> (Vec<u64>, Vec<u64>) {
-    let values: Vec<u64> = s.initial.clone()
-    let flags: Vec<u64> = Vec.filled(values.len(), 0)
-    for i in 0..k {
-        pulse.events.apply(mut values.items.slice_mut(0, values.len()), s.trace.events[i])
-        pulse.events.mark(mut flags.items.slice_mut(0, flags.len()), s.trace.events[i])
+priv fn same_state(a: pulse.session.Session, b: pulse.session.Session) -> bool {
+    a.cursor == b.cursor && a.values == b.values && a.flags == b.flags
+}
+
+priv fn stepped_once(seed: u64, algo: u64, preset: u64, k: u64) -> pulse.session.Session {
+    let s: pulse.session.Session = open(seed, algo, preset)
+    let _ = s.step(k)
+    s
+}
+
+priv fn count_of(xs: [u64], value: u64) -> u64 {
+    let n: u64 = 0
+    for x in xs {
+        if x == value { n += 1 }
     }
-    (values, flags)
+    n
 }
 
-priv fn is_at(s: pulse.session.Session, k: u64) -> bool {
-    let (values, flags) = replayed(s, k)
-    s.cursor == k && s.values == values && s.flags == flags
+priv fn finished_correctly(s: pulse.session.Session) -> bool {
+    if s.height == 1 {
+        for i in 0..s.values.len() {
+            if i > 0 && s.values[i - 1] > s.values[i] { return false }
+            if count_of(s.values.view_of(), s.values[i]) != count_of(s.initial.view_of(), s.values[i]) { return false }
+            if s.flags[i] != 1 { return false }
+        }
+        return true
+    }
+    for i in 0..s.values.len() {
+        if s.values[i] != s.initial[i] { return false }
+        if s.values[i] == 0 && s.flags[i] != 0 { return false }
+    }
+    let start: u64 = s.width + 1
+    let goal: u64 = s.values.len() - s.width - 2
+    let found: bool = s.trace.events[s.trace.events.len() - 1] is .PathDone(1, _, _)
+    (s.flags[start] & 8 != 0) == found && (s.flags[goal] & 8 != 0) == found
 }
 
-test "property: any split of step batches and any seek matches a direct replay" {
+test "property: any split of step batches and any seek matches one straight run" {
     verify.property(.{ seed: 11, trials: 120, name: "session" }) { mut t =>
         let seed: u64 = t.pick_any()
         let algo: u64 = t.pick(7)
         let preset: u64 = t.pick(3)
         let s: pulse.session.Session = open(seed, algo, preset)
         let total: u64 = s.trace.events.len()
-        let done: u64 = 0
+        let at: u64 = 0
         let held: bool = true
         for _ in 0..6u64 {
-            done += s.step(t.pick(400))
-            held = held && is_at(s, done)
+            let n: u64 = t.pick(400)
+            let _ = s.step(n)
+            at = std.num.min(at + n, total)
+            held = held && s.cursor == at && same_state(s, stepped_once(seed, algo, preset, at))
         }
         for _ in 0..4u64 {
             let k: u64 = t.pick(total + 1)
             s.seek(k)
-            held = held && is_at(s, k)
+            held = held && s.cursor == k && same_state(s, stepped_once(seed, algo, preset, k))
         }
         s.seek(total + 5)
-        held && is_at(s, total)
+        held && s.cursor == total && finished_correctly(s)
     }
+}
+
+test "seeking back to the start restores the input with no flags" {
+    for algo in 0..7u64 {
+        let s: pulse.session.Session = open(3, algo, 0)
+        let _ = s.step(s.trace.events.len())
+        s.seek(0)
+        assert s.cursor == 0 && s.values == s.initial
+        for f in s.flags {
+            assert f == 0
+        }
+    }
+}
+
+test "each event changes exactly the positions it names" {
+    let values: Vec<u64> = [10, 20, 30]
+    let flags: Vec<u64> = [0, 0, 0]
+    let events: Vec<pulse.events.Event> = [
+        .Compare(0, 1),
+        .Swap(0, 2),
+        .Set(1, 7),
+        .MarkSorted(0),
+        .Frontier(1),
+        .Visit(1),
+        .Path(2),
+        .Done(1, 1, 1),
+        .PathDone(1, 2, 3),
+    ]
+    for e in events {
+        pulse.events.apply(mut values.items.slice_mut(0, values.len()), e)
+        pulse.events.mark(mut flags.items.slice_mut(0, flags.len()), e)
+    }
+    assert values == [30, 7, 10]
+    assert flags == [1, 6, 8]
 }
 
 test "the same seed gives the same trace words" {
@@ -95,7 +148,6 @@ test "unknown algorithm or preset ids are refused" {
     assert pulse.session.Session.new(1, 3, 3).is_none()
 }
 
-/// FNV-1a over the trace words. The golden numbers pin each trace for seed 42.
 @overflow(wrap)
 priv fn digest(words: [u32]) -> u64 {
     let h: u64 = 0xCBF29CE484222325

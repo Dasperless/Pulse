@@ -1,5 +1,3 @@
-/// Deterministic grid search. Each run records its steps in a caller-provided
-/// `pulse.events.Trace` and ends with `PathDone`. Ties are broken by cell index.
 namespace pulse.pathfind
 
 @derive(Copy, Eq, Show)
@@ -7,12 +5,9 @@ pub enum Search {
     Bfs
     Dijkstra
     AStar
-    /// A* with the estimate doubled: usually expands fewer cells, and a path costs at most
-    /// `WEIGHT` times the optimal one.
     WeightedAStar
 }
 
-/// An open-list entry. Field order is the ordering: priority, then estimate, then cell.
 @derive(Copy, Eq, Ord)
 priv struct Node {
     f: u64
@@ -22,21 +17,18 @@ priv struct Node {
 
 priv const UNSEEN: u64 = std.u64.MAX
 
-/// How much weighted A* inflates the estimate; also its bound on path cost over optimal.
 pub const WEIGHT: u64 = 2
 
 priv fn distance(a: u64, b: u64) -> u64 {
     if a > b { a - b } else { b - a }
 }
 
-/// Manhattan distance to the goal: never more than the true cost, as every cost is at least 1.
 pub fn manhattan(width: u64, a: u64, b: u64) -> u64
     requires width >= 1
 {
     distance(a % width, b % width) + distance(a / width, b / width)
 }
 
-/// Searches `g` from its start to its goal. The trace is cleared first.
 pub fn search(algo: Search, g: pulse.grid.Grid, mut trace: pulse.events.Trace) {
     trace.clear()
     match algo {
@@ -73,9 +65,6 @@ priv fn breadth_first(g: pulse.grid.Grid, mut trace: pulse.events.Trace) {
     trace.path_done(false, 0, visited)
 }
 
-/// Orders the open list by `g + weight * h`: Dijkstra at weight 0, A* at 1, weighted A* above.
-/// Closed cells are never reopened; as Manhattan distance is consistent, a path then still costs
-/// at most `weight` times the optimal one. Stale open-list entries are skipped when popped.
 priv fn best_first(g: pulse.grid.Grid, mut trace: pulse.events.Trace, weight: u64) {
     let n: u64 = g.costs.len()
     let best: Vec<u64> = Vec.filled(n, UNSEEN)
@@ -112,7 +101,6 @@ priv fn best_first(g: pulse.grid.Grid, mut trace: pulse.events.Trace, weight: u6
     trace.path_done(false, 0, visited)
 }
 
-/// Walks the parents back from the goal, then records the path from start to goal.
 priv fn finish(g: pulse.grid.Grid, mut trace: pulse.events.Trace, parent: [u64], visited: u64) {
     let back: Vec<u64> = [g.goal]
     let cell: u64 = g.goal

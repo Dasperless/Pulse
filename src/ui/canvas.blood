@@ -1,11 +1,8 @@
-/// Draws one state of a session as canvas commands. Ink on black: off-white dots for what is
-/// untouched, crimson for what is done.
 namespace pulse.ui
 
 pub const CANVAS_W: u64 = 1640
 pub const CANVAS_H: u64 = 1000
 
-// Dot-screen sheets, built once off screen and copied from.
 priv const SHEET_BAR: u32 = 0
 priv const SHEET_SORTED: u32 = 1
 priv const SHEET_WALL: u32 = 2
@@ -25,7 +22,6 @@ priv fn px(v: u64) -> f32 {
     v.to_f64().to_f32()
 }
 
-/// Prints a full-height strip of `color` with a regular pattern of darker dots.
 priv fn build_sheet(mut c: web.Canvas2d, slot: u32, color: str) {
     c.offscreen_begin(slot, SHEET_W.to_u32(), CANVAS_H.to_u32())
     c.fill_style(color)
@@ -50,7 +46,6 @@ priv fn build_sheet(mut c: web.Canvas2d, slot: u32, color: str) {
     c.offscreen_end()
 }
 
-/// Commands that must run once before the first `paint`.
 pub fn prepare(mut c: web.Canvas2d) {
     build_sheet(mut c, SHEET_BAR, "#77736d")
     build_sheet(mut c, SHEET_SORTED, "#dc1f3a")
@@ -67,7 +62,6 @@ priv fn dotted(mut c: web.Canvas2d, slot: u32, x: f32, y: f32, w: f32, h: f32) {
     c.draw_offscreen_sub(slot, 0.0, 0.0, w, h, x, y, w, h)
 }
 
-/// The whole picture for the session's current cursor.
 pub fn paint(mut c: web.Canvas2d, s: pulse.session.Session) {
     c.clear_rect(0.0, 0.0, px(CANVAS_W), px(CANVAS_H))
     if s.height == 1 {
@@ -77,7 +71,6 @@ pub fn paint(mut c: web.Canvas2d, s: pulse.session.Session) {
     }
 }
 
-/// The event that produced the current state, if any.
 pub fn last_event(s: pulse.session.Session) -> Option<pulse.events.Event> {
     if s.cursor == 0 { .None } else { .Some(s.trace.events[s.cursor - 1]) }
 }
@@ -89,7 +82,6 @@ priv fn paint_bars(mut c: web.Canvas2d, s: pulse.session.Session) {
     for v in s.values {
         top = std.num.max(top, v)
     }
-    // Positions highlighted by the current step; `n` means none.
     let (compared_a, compared_b, moved_a, moved_b) = match last_event(s) {
         .Some(e) => match e {
             .Compare(i, j) => (i, j, n, n)

@@ -1,4 +1,3 @@
-/// Invariant tests for `pulse.sort`. See `spec/invariants.md`.
 namespace pulse.prop_sort
 
 priv fn algorithms() -> Vec<pulse.sort.Algorithm> {
@@ -13,7 +12,6 @@ priv fn copy_of(xs: [u64]) -> Vec<u64> {
     out
 }
 
-/// Applies a whole trace to `xs`, which must be a copy of the array the trace was made from.
 priv fn replay(mut xs: [u64], events: [pulse.events.Event]) {
     for e in events {
         pulse.events.apply(mut xs, e)
@@ -36,7 +34,6 @@ priv fn count_of(xs: [u64], value: u64) -> u64 {
     n
 }
 
-/// Same length and same frequency for every value.
 priv fn is_permutation(a: [u64], b: [u64]) -> bool {
     if a.len() != b.len() { return false }
     for x in a {
@@ -45,8 +42,6 @@ priv fn is_permutation(a: [u64], b: [u64]) -> bool {
     true
 }
 
-/// Positions are in bounds, each position is marked sorted exactly once, nothing moves a marked
-/// position, and the single `Done` is last with totals that match the events.
 priv fn is_well_formed(events: [pulse.events.Event], n: u64) -> bool {
     if events.len() == 0 { return false }
     let marked: Vec<bool> = Vec.filled(n, false)
@@ -88,7 +83,6 @@ priv fn is_well_formed(events: [pulse.events.Event], n: u64) -> bool {
     events[events.len() - 1] is .Done(_, _, _)
 }
 
-/// Every required invariant for one algorithm and one input.
 priv fn holds(algo: pulse.sort.Algorithm, input: [u64]) -> bool {
     let first: Vec<u64> = copy_of(input)
     let second: Vec<u64> = copy_of(input)
@@ -180,14 +174,10 @@ test "next_range stays in range" {
     }
 }
 
-// ---- Property tests: generated inputs, shrunk on failure ----
-
-/// Up to 40 values from a small range, so duplicates are common.
 priv fn small_values(mut t: std.Tape) -> Vec<u64> {
     std.draw.vec_of(mut t, 40, { mut t => t.pick(16) })
 }
 
-/// Up to 40 values over the whole `u64` range.
 priv fn any_values(mut t: std.Tape) -> Vec<u64> {
     std.draw.vec_of(mut t, 40, { mut t => t.pick_any() })
 }
@@ -210,10 +200,6 @@ test "property: heapsort invariants" {
     }
 }
 
-// ---- Negative control: the property must catch an off-by-one swap ----
-
-/// Heapsort with a deliberate bug: the sort-down step swaps the maximum into `end - 1`
-/// instead of `end`.
 priv fn off_by_one_heapsort(mut xs: [u64]) {
     let n: u64 = xs.len()
     if n == 0 { return }
@@ -237,7 +223,6 @@ test "the property catches an off-by-one swap and shrinks it" {
     let proof = verify.check(.{ seed: 4, trials: 500, name: "off-by-one" }) { mut t =>
         let input: Vec<u64> = small_values(mut t)
         let held: bool = buggy_output_is_sorted(input.view_of())
-        // Shrinking only keeps smaller failing inputs, so this ends at the minimal one.
         if !held && (smallest.len() == 0 || input.len() <= smallest.len()) {
             smallest = copy_of(input.view_of())
         }
@@ -247,7 +232,6 @@ test "the property catches an off-by-one swap and shrinks it" {
     assert smallest == [0, 1]
 }
 
-/// Run `blood test -k 'demo' --show-output` after removing `@skip` to see the shrink report.
 @skip("demo: fails on purpose")
 test "demo: off-by-one swap counterexample" {
     verify.property(.{ seed: 4, trials: 500, name: "off-by-one" }) { mut t =>

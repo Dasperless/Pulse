@@ -1,4 +1,3 @@
-/// Tests for the browser app's logic: links, playback, stepping and status text.
 namespace pulse.ui_tests
 
 test "property: a link round-trips every setup" {

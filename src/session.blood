@@ -1,5 +1,3 @@
-/// One replayable run: the input, its full trace, and a cursor into it. The browser drives this
-/// through `pulse.ui`; everything here is pure and tested natively.
 namespace pulse.session
 
 pub const SORT_LEN: u64 = 64
@@ -17,8 +15,6 @@ pub struct Session {
     pub cursor: u64
 }
 
-/// Algorithm ids: 0 quicksort, 1 mergesort, 2 heapsort, 3 BFS, 4 Dijkstra, 5 A*, 6 weighted A*.
-/// Preset ids: 0 maze, 1 rooms, 2 random; sorting ignores them.
 pub fn Session.new(seed: u64, algo: u64, preset: u64) -> Option<Session> {
     if algo < 3 {
         let kind: pulse.sort.Algorithm = if algo == 0 { .Quicksort } else if algo == 1 { .Mergesort } else { .Heapsort }
@@ -43,7 +39,6 @@ priv fn Session.start(width: u64, height: u64, move initial: Vec<u64>, move trac
     Session { width: width, height: height, initial: initial, values: values, flags: flags, trace: trace, cursor: 0 }
 }
 
-/// Applies up to `n` further events and returns how many were applied.
 pub fn Session.step(mut s: Session, n: u64) -> u64 {
     let count: u64 = std.num.min(n, s.trace.events.len() - s.cursor)
     for _ in 0..count {
@@ -55,7 +50,6 @@ pub fn Session.step(mut s: Session, n: u64) -> u64 {
     count
 }
 
-/// Moves to the state after the first `k` events (clamped to the trace length).
 pub fn Session.seek(mut s: Session, k: u64) {
     if k < s.cursor {
         for i in 0..s.values.len() {

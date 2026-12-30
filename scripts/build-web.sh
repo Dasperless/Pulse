@@ -1,6 +1,4 @@
 #!/bin/sh
-# Builds dist/pulse.html. Needs Blood 0.0.26, Clang 16+, wasm-ld (macOS: brew install llvm lld)
-# and git. The browser runtime comes from blood-web, at the commit package.blood pins.
 set -eu
 cd "$(dirname "$0")/.."
 

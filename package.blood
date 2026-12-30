@@ -1,8 +1,6 @@
 Package {
     name: "pulse"
     version: "0.1.0"
-    // `Fs` and `Stdio` are for `pulse.site.main`, which writes the single-file page. The browser
-    // module itself has no imports at all.
     caps: [.Fs, .Stdio]
     ffi: Ffi { symbols: ["bw_call"] }
     deps: [

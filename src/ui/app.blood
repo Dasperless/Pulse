@@ -1,8 +1,5 @@
-/// The whole browser app: state, messages, markup, playback, keyboard and links. It runs as a
-/// `blood-web` island; nothing here is JavaScript.
 namespace pulse.ui
 
-/// Playback speeds in steps per second.
 priv const RATES: u64 = 11
 priv const DEFAULT_SPEED: u64 = 5
 priv const TICK_MS: u64 = 16
@@ -15,13 +12,10 @@ priv fn rate(speed: u64) -> u64 {
 pub struct State {
     pub setup: Setup
     pub session: pulse.session.Session
-    /// What the seed field shows, which may be half typed.
     pub seed_text: str
     pub playing: bool
     pub speed: u64
-    /// Thousandths of a step owed to playback.
     pub carry: u64
-    /// Playback ticks handled; each one names a new timer.
     pub ticks: u64
 }
 
@@ -41,7 +35,6 @@ pub enum Msg {
 
 priv fn open(setup: Setup) -> pulse.session.Session {
     if pulse.session.Session.new(setup.seed, setup.algo, setup.preset) is .Some(s) { return move s }
-    // `parse_hash` only produces ids the session accepts.
     assert false
     open(Setup { seed: 42, algo: 0, preset: 0 })
 }
@@ -57,7 +50,6 @@ priv fn restart(mut s: State, setup: Setup) {
     s.carry = 0
 }
 
-/// Applies one message. Returns true when the link should change to match the new run.
 pub fn update(mut s: State, move msg: Msg) -> bool {
     let total: u64 = s.session.trace.events.len()
     match move msg {
@@ -77,7 +69,6 @@ pub fn update(mut s: State, move msg: Msg) -> bool {
             }
         }
         .NewSeed => {
-            // The module has no imports, so no clock or entropy: seeds walk a fixed sequence.
             let r: pulse.rng.Rng = pulse.rng.Rng.new(s.setup.seed)
             let seed: u64 = r.next_range(0, 1_000_000_000)
             s.seed_text = "$seed"
@@ -127,7 +118,6 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
     repaint(s, mut cmds)
 }
 
-/// Builds the dot sheets and draws the first frame.
 pub fn mount(mut s: State, _env: web.Env, mut cmds: web.Cmds<Msg>) {
     let c: web.Canvas2d = web.Canvas2d.new()
     prepare(mut c)
@@ -198,7 +188,6 @@ priv fn draw_transport(s: State, mut v: web.View<Msg>) {
     }
 }
 
-/// How the run ended (a red stamp, or empty) and the counters up to the cursor.
 pub fn status(s: State) -> (str, str) {
     let a: u64 = 0
     let b: u64 = 0
@@ -295,17 +284,14 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
     v.on_shortcut("back", "ArrowLeft", repeat: true) { move _ev => .Back }
     v.on_shortcut("forward", "ArrowRight", repeat: true) { move _ev => .Forward }
     if s.playing {
-        // The runtime arms a timer when its name first appears, so each tick needs a new one.
         v.after("tick-${s.ticks}", std.time.Duration { ns: 16_000_000 }, .Tick)
     }
 }
 
-/// The page passes its `#...` part in as the island's only property.
 pub fn init(move hash: str) -> State {
     start(parse_hash(hash))
 }
 
-/// A snapshot is just the setup and the cursor: determinism rebuilds the rest.
 impl web.Wire for State {
     fn schema() -> u64 {
         web.encode_raw("pulse.ui.State").len() + 1

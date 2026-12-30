@@ -1,5 +1,3 @@
-/// Seeded obstacle grids. A cell holds the cost of entering it; 0 is a wall.
-/// Cell `(x, y)` is at index `y * width + x`.
 namespace pulse.grid
 
 @derive(Copy, Eq, Show)
@@ -19,7 +17,6 @@ pub struct Grid {
 
 pub const WALL: u64 = 0
 
-/// Builds the grid for a seed. `width` and `height` must be odd so the maze has a solid border.
 pub fn generate(seed: u64, preset: Preset, width: u64, height: u64) -> Grid
     requires width >= 5 && height >= 5 && width % 2 == 1 && height % 2 == 1
 {
@@ -38,7 +35,6 @@ pub fn generate(seed: u64, preset: Preset, width: u64, height: u64) -> Grid
     g
 }
 
-/// The in-grid neighbours of `cell` in a fixed order: up, right, down, left. Walls are included.
 pub fn neighbours(width: u64, height: u64, cell: u64) -> Vec<u64>
     requires width >= 1 && cell < width * height
 {
@@ -52,7 +48,6 @@ pub fn neighbours(width: u64, height: u64, cell: u64) -> Vec<u64>
     out
 }
 
-/// Depth-first carving over the odd cells, which connects every one of them.
 priv fn carve_maze(mut g: Grid, mut r: pulse.rng.Rng) {
     g.costs[g.start] = 1
     let stack: Vec<u64> = [g.start]
@@ -90,7 +85,6 @@ priv fn outer_wall(mut g: Grid) {
 priv const ROOM_W: u64 = 8
 priv const ROOM_H: u64 = 6
 
-/// A lattice of walls with one two-cell door in every wall segment, so all rooms connect.
 priv fn build_rooms(mut g: Grid, mut r: pulse.rng.Rng) {
     outer_wall(mut g)
     for y in 1..g.height - 1 {
@@ -98,7 +92,6 @@ priv fn build_rooms(mut g: Grid, mut r: pulse.rng.Rng) {
             if x % ROOM_W == 0 || y % ROOM_H == 0 { g.costs[y * g.width + x] = WALL }
         }
     }
-    // Doors in vertical wall segments.
     loop (x: u64 = ROOM_W) {
         if x >= g.width - 1 { break }
         loop (top: u64 = 1) {
@@ -111,7 +104,6 @@ priv fn build_rooms(mut g: Grid, mut r: pulse.rng.Rng) {
         }
         continue(x + ROOM_W)
     }
-    // Doors in horizontal wall segments.
     loop (y: u64 = ROOM_H) {
         if y >= g.height - 1 { break }
         loop (left: u64 = 1) {
@@ -126,7 +118,6 @@ priv fn build_rooms(mut g: Grid, mut r: pulse.rng.Rng) {
     }
 }
 
-/// Each interior cell is a wall with probability 28%. The goal may end up unreachable.
 priv fn scatter(mut g: Grid, mut r: pulse.rng.Rng) {
     outer_wall(mut g)
     for y in 1..g.height - 1 {

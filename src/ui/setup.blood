@@ -1,12 +1,9 @@
-/// What a link says: `#seed=<u64>&algo=<name>` and, for pathfinding, `&preset=<name>`.
 namespace pulse.ui
 
 @derive(Copy, Eq, Show)
 pub struct Setup {
     pub seed: u64
-    /// Session id, 0 to 6.
     pub algo: u64
-    /// Session id, 0 to 2.
     pub preset: u64
 }
 
@@ -27,7 +24,6 @@ pub fn is_sort(algo: u64) -> bool {
     algo < 3
 }
 
-/// Missing or malformed parts fall back to seed 42, quicksort and the maze.
 pub fn parse_hash(hash: str) -> Setup {
     let out: Setup = Setup { seed: 42, algo: 0, preset: 0 }
     let from: u64 = if hash.starts_with("#") { 1 } else { 0 }
@@ -45,7 +41,6 @@ pub fn parse_hash(hash: str) -> Setup {
     out
 }
 
-/// A seed is decimal digits only, within `u64`.
 pub fn parse_seed(text: str) -> Option<u64> {
     if text.is_empty() { return .None }
     for ch in text.chars() {

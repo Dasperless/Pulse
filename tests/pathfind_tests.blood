@@ -1,4 +1,3 @@
-/// Invariant tests for `pulse.grid` and `pulse.pathfind`.
 namespace pulse.pathfind_tests
 
 priv fn searches() -> Vec<pulse.pathfind.Search> {
@@ -31,10 +30,10 @@ priv fn run(algo: pulse.pathfind.Search, g: pulse.grid.Grid) -> (Outcome, Vec<pu
 }
 
 priv fn adjacent(width: u64, a: u64, b: u64) -> bool {
-    pulse.pathfind.manhattan(width, a, b) == 1
+    let same_row: bool = a / width == b / width && (a + 1 == b || b + 1 == a)
+    same_row || a + width == b || b + width == a
 }
 
-/// A path goes from start to goal over open neighbours, and its cost is what it claims.
 priv fn path_is_valid(g: pulse.grid.Grid, o: Outcome) -> bool {
     if !o.found { return o.path.is_empty() }
     if o.path.is_empty() || o.path[0] != g.start || o.path[o.path.len() - 1] != g.goal { return false }
@@ -46,17 +45,22 @@ priv fn path_is_valid(g: pulse.grid.Grid, o: Outcome) -> bool {
     cost == o.cost
 }
 
-/// An independent oracle for reachability: flood fill with a plain stack.
 priv fn reachable(g: pulse.grid.Grid) -> bool {
     let seen: Vec<bool> = Vec.filled(g.costs.len(), false)
-    let stack: Vec<u64> = [g.start]
     seen[g.start] = true
-    while !stack.is_empty() {
-        let cell: u64 = stack.pop() ?? 0
-        for next in pulse.grid.neighbours(g.width, g.height, cell) {
-            if !seen[next] && g.costs[next] != pulse.grid.WALL {
-                seen[next] = true
-                stack.push(next)
+    let grew: bool = true
+    while grew {
+        grew = false
+        for cell in 0..g.costs.len() {
+            if seen[cell] || g.costs[cell] == pulse.grid.WALL { continue }
+            let x: u64 = cell % g.width
+            let y: u64 = cell / g.width
+            if (x > 0 && seen[cell - 1])
+                || (x + 1 < g.width && seen[cell + 1])
+                || (y > 0 && seen[cell - g.width])
+                || (y + 1 < g.height && seen[cell + g.width]) {
+                seen[cell] = true
+                grew = true
             }
         }
     }
@@ -73,11 +77,9 @@ priv fn holds(g: pulse.grid.Grid) -> bool {
         let (_, again) = run(algo, g)
         if o.found != expected || events != again || !path_is_valid(g, o) { return false }
     }
-    // Every cost here is 1, so all three find paths of the same length.
     bfs.cost == dijkstra.cost && astar.cost == dijkstra.cost
 }
 
-/// A small grid with arbitrary walls; shrinks toward a tiny open one.
 priv fn any_grid(mut t: std.Tape) -> pulse.grid.Grid {
     let width: u64 = 2 + t.pick(9)
     let height: u64 = 2 + t.pick(9)
@@ -97,12 +99,8 @@ test "property: search invariants on generated grids" {
     }
 }
 
-// ---- Weighted A*: weighted grids, bounded suboptimality ----
-
-/// The longest side of a generated weighted grid.
 priv const SIDE: u64 = 10
 
-/// Like `any_grid`, but open cells cost 1 to 9; shrinks toward a tiny open grid of cost 1.
 priv fn any_weighted_grid(mut t: std.Tape) -> pulse.grid.Grid {
     let width: u64 = 2 + t.pick(SIDE - 1)
     let height: u64 = 2 + t.pick(SIDE - 1)
@@ -116,7 +114,6 @@ priv fn any_weighted_grid(mut t: std.Tape) -> pulse.grid.Grid {
     pulse.grid.Grid { width: width, height: height, costs: costs, start: 0, goal: goal }
 }
 
-/// Valid, found exactly when reachable, deterministic, and within `WEIGHT` times the optimum.
 priv fn weighted_holds(g: pulse.grid.Grid) -> bool {
     let (optimal, _) = run(.Dijkstra, g)
     let (weighted, events) = run(.WeightedAStar, g)
@@ -128,7 +125,7 @@ priv fn weighted_holds(g: pulse.grid.Grid) -> bool {
         && path_is_valid(g, optimal)
         && path_is_valid(g, weighted)
         && weighted.cost >= optimal.cost
-        && weighted.cost <= pulse.pathfind.WEIGHT * optimal.cost
+        && weighted.cost <= 2 * optimal.cost
 }
 
 test "property: weighted A* finds valid paths within twice the optimal cost" {
@@ -137,8 +134,6 @@ test "property: weighted A* finds valid paths within twice the optimal cost" {
     }
 }
 
-/// Negative control: weighted A* is not optimal, and shrinking finds a small grid showing it.
-/// Shrinking is heuristic, so this asks for at most 3x3 and not for the 3x2 minimum below.
 test "the property catches that weighted A* is not always optimal and shrinks it" {
     let first_cells: u64 = 0
     let cells: u64 = std.u64.MAX
@@ -150,7 +145,6 @@ test "the property catches that weighted A* is not always optimal and shrinks it
         let (weighted, _) = run(.WeightedAStar, g)
         let held: bool = weighted.cost == optimal.cost
         if !held && first_cells == 0 { first_cells = g.costs.len() }
-        // Shrinking only keeps smaller failing inputs, so this ends at the smallest one found.
         if !held && g.costs.len() <= cells {
             cells = g.costs.len()
             optimal_cost = optimal.cost

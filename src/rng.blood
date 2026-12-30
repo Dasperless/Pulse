@@ -1,5 +1,3 @@
-/// Seeded, deterministic pseudo-random numbers (SplitMix64). The whole generator state is one
-/// `u64` owned by the caller, so there is no ambient randomness anywhere in Pulse.
 namespace pulse.rng
 
 pub struct Rng {
@@ -10,7 +8,6 @@ pub fn Rng.new(seed: u64) -> Rng {
     Rng { state: seed }
 }
 
-/// The next 64 bits of the stream. Arithmetic wraps by design.
 @overflow(wrap)
 pub fn Rng.next_u64(mut r: Rng) -> u64 {
     r.state = r.state + 0x9E3779B97F4A7C15
@@ -20,8 +17,6 @@ pub fn Rng.next_u64(mut r: Rng) -> u64 {
     z ^ (z >> 31)
 }
 
-/// A uniform value in the half-open range `[min, max)`.
-/// Values from the uneven tail of the `u64` range are redrawn, so there is no modulo bias.
 pub fn Rng.next_range(mut r: Rng, min: u64, max: u64) -> u64
     requires min < max
     ensures { v => v >= min && v < max }
@@ -34,7 +29,6 @@ pub fn Rng.next_range(mut r: Rng, min: u64, max: u64) -> u64
     }
 }
 
-/// The array for a seed: `len` values, each in `[0, bound)`.
 pub fn random_array(seed: u64, len: u64, bound: u64) -> Vec<u64>
     requires bound >= 1
 {
