@@ -121,10 +121,3 @@ pub fn mark(mut flags: [u64], e: Event) {
         .PathDone(_, _, _) => {}
     }
 }
-
-/// Applies a whole trace to `xs`, which must be a copy of the array the trace was made from.
-pub fn replay(mut xs: [u64], events: [Event]) {
-    for e in events {
-        apply(mut xs, e)
-    }
-}

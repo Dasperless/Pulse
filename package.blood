@@ -1,8 +1,13 @@
 Package {
     name: "pulse"
     version: "0.1.0"
-    caps: []
-    ffi: Ffi { symbols: ["init", "step_batch", "seek", "export_trace", "info", "view", "release"] }
+    // `Fs` and `Stdio` are for `pulse.site.main`, which writes the single-file page. The browser
+    // module itself has no imports at all.
+    caps: [.Fs, .Stdio]
+    ffi: Ffi { symbols: ["bw_call"] }
+    deps: [
+        Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "84b98590412bd3a321cf437b4eb7f6838eec04ff", path: "pkg/web" } }
+    ]
     test_caps: [.Stdio]
     test_deps: [Dep { name: "verify", source: .Blood }]
 }

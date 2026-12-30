@@ -1,7 +1,7 @@
 # Agent stress test (Milestone 4)
 
 **Task:** a fresh AI agent (Claude, no earlier context on this project) added weighted A*
-(`f = g + 2h`) with property tests, then wired it through the session, Wasm build, UI and golden traces.
+(`f = g + 2h`) with property tests, then wired it through the session, Wasm build, UI and golden traces. (The UI was JavaScript then; it has since been rewritten in Blood.)
 
 **Method:** its `blood test|check|build|lint` calls went through a wrapper that logged each exit code.
 

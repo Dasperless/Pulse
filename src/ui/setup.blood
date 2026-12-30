@@ -1,0 +1,66 @@
+/// What a link says: `#seed=<u64>&algo=<name>` and, for pathfinding, `&preset=<name>`.
+namespace pulse.ui
+
+@derive(Copy, Eq, Show)
+pub struct Setup {
+    pub seed: u64
+    /// Session id, 0 to 6.
+    pub algo: u64
+    /// Session id, 0 to 2.
+    pub preset: u64
+}
+
+pub const ALGOS: u64 = 7
+pub const PRESETS: u64 = 3
+
+pub fn algo_name(algo: u64) -> str {
+    let names: Vec<str> = ["quicksort", "mergesort", "heapsort", "bfs", "dijkstra", "astar", "wastar"]
+    names[algo].clone()
+}
+
+pub fn preset_name(preset: u64) -> str {
+    let names: Vec<str> = ["maze", "rooms", "random"]
+    names[preset].clone()
+}
+
+pub fn is_sort(algo: u64) -> bool {
+    algo < 3
+}
+
+/// Missing or malformed parts fall back to seed 42, quicksort and the maze.
+pub fn parse_hash(hash: str) -> Setup {
+    let out: Setup = Setup { seed: 42, algo: 0, preset: 0 }
+    let from: u64 = if hash.starts_with("#") { 1 } else { 0 }
+    for part in std.text.split(hash[from..hash.len()].clone(), "&") {
+        if part.starts_with("seed=") {
+            out.seed = parse_seed(part[5..part.len()].clone()) ?? out.seed
+        }
+        for a in 0..ALGOS {
+            if part == "algo=${algo_name(a)}" { out.algo = a }
+        }
+        for p in 0..PRESETS {
+            if part == "preset=${preset_name(p)}" { out.preset = p }
+        }
+    }
+    out
+}
+
+/// A seed is decimal digits only, within `u64`.
+pub fn parse_seed(text: str) -> Option<u64> {
+    if text.is_empty() { return .None }
+    for ch in text.chars() {
+        if ch < '0' || ch > '9' { return .None }
+    }
+    try {
+        .Some(std.num.parse_u64(text)?)
+    } catch {
+        std.Overflow { .. } => .None
+        std.Malformed { .. } => .None
+    }
+}
+
+pub fn hash_for(s: Setup) -> str {
+    let out: str = "#seed=${s.seed}&algo=${algo_name(s.algo)}"
+    if !is_sort(s.algo) { out.push("&preset=${preset_name(s.preset)}") }
+    out
+}

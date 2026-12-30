@@ -1,34 +1,37 @@
 # Pulse
 
 A deterministic, seed-replayable pathfinding and sorting visualizer written in
-[Blood](https://github.com/anomalyco/blood), compiled to WebAssembly with a thin browser UI.
-Every run is fixed by its URL, for example `#seed=42&algo=astar&preset=maze`.
-Pathfinding offers BFS, Dijkstra, A* and weighted A* (`wastar`: faster to aim at the goal, at most twice the optimal cost).
+[Blood](https://github.com/anomalyco/blood): the algorithms and the browser app.
+Every run is fixed by its link, for example `#seed=42&algo=astar&preset=maze`.
 
 ## Run it locally
 
-You need Blood 0.0.26, Clang 16+ and `wasm-ld` (on macOS: `brew install llvm lld`), plus Node
-and Python 3 for the helper steps.
+You need Blood 0.0.26, Clang 16+, `wasm-ld` (on macOS: `brew install llvm lld`) and git.
 
 ```sh
-blood pkg fetch              # first time only: the `verify` test dependency
-scripts/build-web.sh         # builds web/pulse.wasm and dist/pulse.html
+blood pkg fetch        # first time only
+scripts/build-web.sh   # builds dist/pulse.html
 ```
 
-Then open `dist/pulse.html` directly, or serve the source files:
+Then open `dist/pulse.html` in your browser.
 
-```sh
-python3 -m http.server -d web 8000   # http://localhost:8000
-```
+## What is not Blood
 
-The look follows [blood-lang.org](https://blood-lang.org/). The OpenMono and Anton fonts in
-`web/fonts/` are under the SIL Open Font License, included beside them.
+- `web/style.css` and the fonts in `web/fonts/` (SIL Open Font License, included beside them).
+  The look follows [blood-lang.org](https://blood-lang.org/).
+- `scripts/build-web.sh`, which runs the build.
+- JavaScript in the built page. A browser needs it to start WebAssembly and touch the page. It is
+  the runtime of [`blood-web`](https://github.com/anomalyco/blood-web) (MIT), fetched at build
+  time and not kept here, plus a few lines in `src/ui/site.blood` that pass the link's `#...` part
+  to the app and reload when it is edited. The build also rewrites one address lookup in that
+  runtime so links work for a file opened from disk.
+
+`blood-web` calls itself experimental and very early.
 
 ## Test
 
 ```sh
-blood test                   # native invariant and property tests
-node scripts/test-wasm.mjs   # the built Wasm against the native traces (build first)
+blood test
 ```
 
 See [`spec/invariants.md`](spec/invariants.md).

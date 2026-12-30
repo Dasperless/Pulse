@@ -1,3 +1,4 @@
 .blood/
+.blood-web/
 web/pulse.wasm
 dist/

@@ -34,19 +34,6 @@ pub fn Rng.next_range(mut r: Rng, min: u64, max: u64) -> u64
     }
 }
 
-/// Fisher-Yates shuffle in place.
-pub fn Rng.shuffle(mut r: Rng, mut xs: [u64]) {
-    let n: u64 = xs.len()
-    if n < 2 { return }
-    for k in 0..n - 1 {
-        let i: u64 = n - 1 - k
-        let j: u64 = r.next_range(0, i + 1)
-        let tmp: u64 = xs[i]
-        xs[i] = xs[j]
-        xs[j] = tmp
-    }
-}
-
 /// The array for a seed: `len` values, each in `[0, bound)`.
 pub fn random_array(seed: u64, len: u64, bound: u64) -> Vec<u64>
     requires bound >= 1

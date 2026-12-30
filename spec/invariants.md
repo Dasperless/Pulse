@@ -14,8 +14,8 @@ duplicate-heavy, seeded random and generated inputs:
    that match the events.
 6. **The properties can fail:** an off-by-one swap in heapsort is caught and shrunk to `[0, 1]`.
 
-Also checked: the RNG matches SplitMix64 reference output, `next_range` stays in `[min, max)`,
-and `shuffle` permutes.
+Also checked: the RNG matches SplitMix64 reference output, `next_range` stays in `[min, max)`.
+
 
 ## Trace semantics
 
@@ -33,16 +33,16 @@ The helpers that touch the array state their bounds as `requires` contracts. In 
 are checked at run time (`requires_violation`). A `where` refinement can only mention `self`, so it
 cannot express "less than this array's length".
 
-## Verified in Milestone 2 (`tests/session_tests.blood`, `scripts/test-wasm.mjs`)
+## Verified in Milestone 2 (`tests/session_tests.blood`, `tests/ui_tests.blood`)
 
-1. **Batch independence:** any split of `step_batch(n)` calls reaches the same state as one call.
+1. **Batch independence:** any split of `step(n)` calls reaches the same state as one call.
 2. **Scrubbing:** `seek(k)`, forwards or backwards, equals replaying the first `k` events.
-3. **Export:** `export_trace` is the trace, four `u32` words per event, and the same seed gives the same words.
-4. **Native and WebAssembly agree:** golden trace digests for seed 42 are checked in both builds.
+3. **Determinism:** the same seed gives the same trace words, pinned by golden digests for seed 42.
+4. **App logic:** links round-trip every setup; playback, stepping and scrubbing stay inside the trace.
 
-The Wasm surface is `init(seed, algo, preset)`, which returns a handle, then `step_batch`, `seek`,
-`export_trace`, `info`, `view` and `release`. The logic is in `src/session.blood`; `src/wasm.blood`
-only wraps it.
+The browser app is `src/ui/`, all Blood, compiled to one WebAssembly module with no imports. It holds a
+`pulse.session.Session` and calls `step` and `seek` on it directly. The golden digests are checked in
+the native build only.
 
 ## Verified in Milestone 3 (`tests/pathfind_tests.blood`)
 

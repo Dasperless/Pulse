@@ -1,0 +1,339 @@
+/// The whole browser app: state, messages, markup, playback, keyboard and links. It runs as a
+/// `blood-web` island; nothing here is JavaScript.
+namespace pulse.ui
+
+/// Playback speeds in steps per second.
+priv const RATES: u64 = 11
+priv const DEFAULT_SPEED: u64 = 5
+priv const TICK_MS: u64 = 16
+
+priv fn rate(speed: u64) -> u64 {
+    let rates: Vec<u64> = [2, 4, 8, 16, 30, 60, 125, 250, 500, 1000, 2000]
+    rates[std.num.min(speed, RATES - 1)]
+}
+
+pub struct State {
+    pub setup: Setup
+    pub session: pulse.session.Session
+    /// What the seed field shows, which may be half typed.
+    pub seed_text: str
+    pub playing: bool
+    pub speed: u64
+    /// Thousandths of a step owed to playback.
+    pub carry: u64
+    /// Playback ticks handled; each one names a new timer.
+    pub ticks: u64
+}
+
+@derive(Eq, Show)
+pub enum Msg {
+    Pick(u64)
+    Preset(u64)
+    SeedTyped(str)
+    NewSeed
+    Toggle
+    Back
+    Forward
+    Scrub(u64)
+    Speed(u64)
+    Tick
+}
+
+priv fn open(setup: Setup) -> pulse.session.Session {
+    if pulse.session.Session.new(setup.seed, setup.algo, setup.preset) is .Some(s) { return move s }
+    // `parse_hash` only produces ids the session accepts.
+    assert false
+    open(Setup { seed: 42, algo: 0, preset: 0 })
+}
+
+pub fn start(setup: Setup) -> State {
+    State { setup: setup, session: open(setup), seed_text: "${setup.seed}", playing: false, speed: DEFAULT_SPEED, carry: 0, ticks: 0 }
+}
+
+priv fn restart(mut s: State, setup: Setup) {
+    s.setup = setup
+    s.session = open(setup)
+    s.playing = false
+    s.carry = 0
+}
+
+/// Applies one message. Returns true when the link should change to match the new run.
+pub fn update(mut s: State, move msg: Msg) -> bool {
+    let total: u64 = s.session.trace.events.len()
+    match move msg {
+        .Pick(algo) => {
+            restart(mut s, Setup { seed: s.setup.seed, algo: algo, preset: s.setup.preset })
+            return true
+        }
+        .Preset(preset) => {
+            restart(mut s, Setup { seed: s.setup.seed, algo: s.setup.algo, preset: preset })
+            return true
+        }
+        .SeedTyped(text) => {
+            s.seed_text = move text
+            if parse_seed(s.seed_text) is .Some(seed) {
+                restart(mut s, Setup { seed: seed, algo: s.setup.algo, preset: s.setup.preset })
+                return true
+            }
+        }
+        .NewSeed => {
+            // The module has no imports, so no clock or entropy: seeds walk a fixed sequence.
+            let r: pulse.rng.Rng = pulse.rng.Rng.new(s.setup.seed)
+            let seed: u64 = r.next_range(0, 1_000_000_000)
+            s.seed_text = "$seed"
+            restart(mut s, Setup { seed: seed, algo: s.setup.algo, preset: s.setup.preset })
+            return true
+        }
+        .Toggle => {
+            if !s.playing && s.session.cursor >= total { s.session.seek(0) }
+            s.playing = !s.playing
+            s.carry = 0
+        }
+        .Back => {
+            s.playing = false
+            if s.session.cursor > 0 { s.session.seek(s.session.cursor - 1) }
+        }
+        .Forward => {
+            s.playing = false
+            let _ = s.session.step(1)
+        }
+        .Scrub(k) => {
+            s.playing = false
+            s.session.seek(std.num.min(k, total))
+        }
+        .Speed(v) => s.speed = std.num.min(v, RATES - 1)
+        .Tick => {
+            s.ticks += 1
+            if s.playing {
+                s.carry += rate(s.speed) * TICK_MS
+                let _ = s.session.step(s.carry / 1000)
+                s.carry = s.carry % 1000
+                if s.session.cursor >= total { s.playing = false }
+            }
+        }
+    }
+    false
+}
+
+priv fn repaint(s: State, mut cmds: web.Cmds<Msg>) {
+    let c: web.Canvas2d = web.Canvas2d.new()
+    paint(mut c, s.session)
+    cmds.canvas2d("#stage", c.to_vec())
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: web.Cmds<Msg>) {
+    let moved: bool = update(mut s, move msg)
+    if moved { cmds.navigate(hash_for(s.setup)) }
+    repaint(s, mut cmds)
+}
+
+/// Builds the dot sheets and draws the first frame.
+pub fn mount(mut s: State, _env: web.Env, mut cmds: web.Cmds<Msg>) {
+    let c: web.Canvas2d = web.Canvas2d.new()
+    prepare(mut c)
+    paint(mut c, s.session)
+    cmds.canvas2d("#stage", c.to_vec())
+}
+
+priv fn tab(mut v: web.View<Msg>, key: str, text: str, selected: bool, move msg: Msg) {
+    let class: str = if selected { "tab on" } else { "tab" }
+    v.el("button", web.Attrs { key: key, class: class }) { v =>
+        v.attr("type", "button")
+        v.attr("aria-pressed", if selected { "true" } else { "false" })
+        v.on_click(msg.clone())
+        v.text(text)
+    }
+}
+
+priv fn about(algo: u64) -> (str, str) {
+    if algo == 0 { return ("quicksort", "picks a pivot and splits around it. equal values are finished in one pass.") }
+    if algo == 1 { return ("mergesort", "sorts each half, then merges them by writing values back in order.") }
+    if algo == 2 { return ("heapsort", "builds a max-heap, then moves the largest value to the end, again and again.") }
+    if algo == 3 { return ("breadth-first", "spreads out one ring at a time. on equal costs, the first path found is shortest.") }
+    if algo == 4 { return ("dijkstra", "always expands the cheapest cell so far. it finds a cheapest path.") }
+    if algo == 5 { return ("a*", "adds a distance estimate, so it looks toward the goal first. still a cheapest path.") }
+    ("weighted a*", "doubles the estimate. usually looks at less, and pays at most twice the best cost.")
+}
+
+priv fn draw_tabs(s: State, mut v: web.View<Msg>) {
+    let labels: Vec<str> = ["quick", "merge", "heap", "bfs", "dijkstra", "a*", "weighted a*"]
+    v.div(class: "tabrow") { v =>
+        v.div(class: "tabs") { v =>
+            v.span(class: "group") { v => v.text("sort") }
+            for a in 0..3u64 {
+                tab(mut v, "algo-${algo_name(a)}", labels[a], s.setup.algo == a, .Pick(a))
+            }
+        }
+        v.div(class: "tabs") { v =>
+            v.span(class: "group") { v => v.text("path") }
+            for a in 3..ALGOS {
+                tab(mut v, "algo-${algo_name(a)}", labels[a], s.setup.algo == a, .Pick(a))
+            }
+        }
+    }
+}
+
+priv fn draw_transport(s: State, mut v: web.View<Msg>) {
+    v.div(class: "transport") { v =>
+        v.button("play", if s.playing { "pause" } else { "play ▸" }, .Toggle, class: "play")
+        v.button("back", "←", .Back, label: "Step back")
+        v.el("input", web.Attrs { key: "scrub", class: "scrub", label: "Position in the trace" }) { v =>
+            v.attr("type", "range")
+            v.attr("min", "0")
+            v.attr("max", "${s.session.trace.events.len()}")
+            v.value("${s.session.cursor}")
+            v.on(web.INPUT) { ev => .Some(Msg.Scrub(parse_seed(ev.value) ?? 0)) }
+        }
+        v.button("forward", "→", .Forward, label: "Step forward")
+        v.label(class: "speed") { v =>
+            v.text("speed")
+            v.el("input", web.Attrs { key: "speed", label: "Playback speed" }) { v =>
+                v.attr("type", "range")
+                v.attr("min", "0")
+                v.attr("max", "${RATES - 1}")
+                v.value("${s.speed}")
+                v.on(web.INPUT) { ev => .Some(Msg.Speed(parse_seed(ev.value) ?? DEFAULT_SPEED)) }
+            }
+        }
+    }
+}
+
+/// How the run ended (a red stamp, or empty) and the counters up to the cursor.
+pub fn status(s: State) -> (str, str) {
+    let a: u64 = 0
+    let b: u64 = 0
+    let c: u64 = 0
+    for k in 0..s.session.cursor {
+        match s.session.trace.events[k] {
+            .Compare(_, _) => a += 1
+            .Swap(_, _) => b += 1
+            .Set(_, _) => c += 1
+            .Visit(_) => a += 1
+            .Frontier(_) => b += 1
+            .Path(_) => c += 1
+            _ => {}
+        }
+    }
+    let counts: str = if is_sort(s.setup.algo) {
+        "$a comparisons, $b swaps, $c writes"
+    } else {
+        "$a cells visited, $b queued, $c on the path"
+    }
+    let progress: str = "step ${s.session.cursor} of ${s.session.trace.events.len()} · $counts"
+    match last_event(s.session) {
+        .Some(e) => match e {
+            .Done(_, _, _) => ("sorted", progress)
+            .PathDone(found, cost, _) => if found == 1 {
+                ("path found", "cost $cost. $progress")
+            } else {
+                ("no path", "the goal cannot be reached. $progress")
+            }
+            _ => ("", progress)
+        }
+        .None => ("", progress)
+    }
+}
+
+priv fn draw_status(s: State, mut v: web.View<Msg>) {
+    let (stamp, text) = status(s)
+    v.p(class: "status", role: "status") { v =>
+        v.el("mark", web.Attrs { class: if stamp.is_empty() { "none" } else { "stamp" } }) { v => v.text(stamp) }
+        v.span(class: "counts") { v => v.text(text) }
+    }
+    v.p(class: "legend") { v =>
+        let keys: Vec<str> = if is_sort(s.setup.algo) {
+            ["bar", "compare", "swap", "sorted"]
+        } else {
+            ["start", "goal", "frontier", "visited", "path", "wall"]
+        }
+        let names: Vec<str> = if is_sort(s.setup.algo) {
+            ["unsorted", "comparing", "moving", "final place"]
+        } else {
+            ["start", "goal", "queued", "visited", "path", "wall"]
+        }
+        for i in 0..keys.len() {
+            let key: str = keys[i].clone()
+            let swatch: str = "sw-$key"
+            v.span(key: key) { v =>
+                v.el("i", web.Attrs { class: swatch }) { _v => {} }
+                v.text(names[i])
+            }
+        }
+    }
+}
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    let (title, blurb) = about(s.setup.algo)
+    v.section(class: "band") { v =>
+        v.div(class: "rail") { v =>
+            v.h2 { v => v.text(title) }
+            v.p(class: "about") { v => v.text(blurb) }
+        }
+        v.div(class: "body") { v =>
+            draw_tabs(s, mut v)
+            v.div(class: "command") { v =>
+                v.span(class: "group") { v => v.text("seed") }
+                v.field("seed", "Seed", s.seed_text, inputmode: "numeric", autocomplete: "off") { move text => .SeedTyped(move text) }
+                v.button("reseed", "new seed", .NewSeed)
+            }
+            v.div(class: if is_sort(s.setup.algo) { "tabs presets gone" } else { "tabs presets" }) { v =>
+                v.span(class: "group") { v => v.text("grid") }
+                let labels: Vec<str> = ["maze", "rooms", "random"]
+                for p in 0..PRESETS {
+                    tab(mut v, "preset-${labels[p]}", labels[p], s.setup.preset == p, .Preset(p))
+                }
+            }
+            v.el("canvas", web.Attrs { key: "stage", id: "stage", label: "Visualization of the current step", role: "img" }) { v =>
+                v.attr("width", "${CANVAS_W}")
+                v.attr("height", "${CANVAS_H}")
+            }
+            draw_transport(s, mut v)
+            draw_status(s, mut v)
+        }
+    }
+    v.on_shortcut("toggle", " ") { move _ev => .Toggle }
+    v.on_shortcut("back", "ArrowLeft", repeat: true) { move _ev => .Back }
+    v.on_shortcut("forward", "ArrowRight", repeat: true) { move _ev => .Forward }
+    if s.playing {
+        // The runtime arms a timer when its name first appears, so each tick needs a new one.
+        v.after("tick-${s.ticks}", std.time.Duration { ns: 16_000_000 }, .Tick)
+    }
+}
+
+/// The page passes its `#...` part in as the island's only property.
+pub fn init(move hash: str) -> State {
+    start(parse_hash(hash))
+}
+
+/// A snapshot is just the setup and the cursor: determinism rebuilds the rest.
+impl web.Wire for State {
+    fn schema() -> u64 {
+        web.encode_raw("pulse.ui.State").len() + 1
+    }
+
+    fn put(x: Self, mut out: web.WireOut) {
+        out.u64(x.setup.seed)
+        out.u64(x.setup.algo)
+        out.u64(x.setup.preset)
+        out.u64(x.session.cursor)
+    }
+
+    fn take(mut src: web.WireIn) -> Self fails { web.WireError } {
+        let seed: u64 = src.u64()?
+        let algo: u64 = src.u64()?
+        let preset: u64 = src.u64()?
+        let cursor: u64 = src.u64()?
+        let s: State = start(Setup { seed: seed, algo: algo, preset: preset })
+        s.session.seek(cursor)
+        s
+    }
+}
+
+priv fn islands(mut b: web.Bundle) {
+    b.add(web.Part.from("pulse", init, draw, on).on_mount(mount))
+}
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 {
+    web.abi.serve(islands, op, h, arg, input, mut out)
+}
