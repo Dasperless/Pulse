@@ -3,6 +3,7 @@
 A deterministic, seed-replayable pathfinding and sorting visualizer written in
 [Blood](https://github.com/anomalyco/blood), compiled to WebAssembly with a thin browser UI.
 Every run is fixed by its URL, for example `#seed=42&algo=astar&preset=maze`.
+Pathfinding offers BFS, Dijkstra, A* and weighted A* (`wastar`: faster to aim at the goal, at most twice the optimal cost).
 
 ## Run it locally
 

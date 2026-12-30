@@ -2,7 +2,7 @@
 namespace pulse.pathfind_tests
 
 priv fn searches() -> Vec<pulse.pathfind.Search> {
-    [.Bfs, .Dijkstra, .AStar]
+    [.Bfs, .Dijkstra, .AStar, .WeightedAStar]
 }
 
 priv struct Outcome {
@@ -95,6 +95,81 @@ test "property: search invariants on generated grids" {
     verify.property(.{ seed: 21, trials: 500, name: "search" }) { mut t =>
         holds(any_grid(mut t))
     }
+}
+
+// ---- Weighted A*: weighted grids, bounded suboptimality ----
+
+/// The longest side of a generated weighted grid.
+priv const SIDE: u64 = 10
+
+/// Like `any_grid`, but open cells cost 1 to 9; shrinks toward a tiny open grid of cost 1.
+priv fn any_weighted_grid(mut t: std.Tape) -> pulse.grid.Grid {
+    let width: u64 = 2 + t.pick(SIDE - 1)
+    let height: u64 = 2 + t.pick(SIDE - 1)
+    let costs: Vec<u64> = []
+    for _ in 0..width * height {
+        costs.push(if t.pick(4) == 3 { pulse.grid.WALL } else { 1 + t.pick(9) })
+    }
+    let goal: u64 = width * height - 1
+    if costs[0] == pulse.grid.WALL { costs[0] = 1 }
+    if costs[goal] == pulse.grid.WALL { costs[goal] = 1 }
+    pulse.grid.Grid { width: width, height: height, costs: costs, start: 0, goal: goal }
+}
+
+/// Valid, found exactly when reachable, deterministic, and within `WEIGHT` times the optimum.
+priv fn weighted_holds(g: pulse.grid.Grid) -> bool {
+    let (optimal, _) = run(.Dijkstra, g)
+    let (weighted, events) = run(.WeightedAStar, g)
+    let (_, again) = run(.WeightedAStar, g)
+    let expected: bool = reachable(g)
+    optimal.found == expected
+        && weighted.found == expected
+        && events == again
+        && path_is_valid(g, optimal)
+        && path_is_valid(g, weighted)
+        && weighted.cost >= optimal.cost
+        && weighted.cost <= pulse.pathfind.WEIGHT * optimal.cost
+}
+
+test "property: weighted A* finds valid paths within twice the optimal cost" {
+    verify.property(.{ seed: 22, trials: 2000, name: "weighted-astar" }) { mut t =>
+        weighted_holds(any_weighted_grid(mut t))
+    }
+}
+
+/// Negative control: weighted A* is not optimal, and shrinking finds a small grid showing it.
+/// Shrinking is heuristic, so this asks for at most 3x3 and not for the 3x2 minimum below.
+test "the property catches that weighted A* is not always optimal and shrinks it" {
+    let first_cells: u64 = 0
+    let cells: u64 = std.u64.MAX
+    let optimal_cost: u64 = 0
+    let weighted_cost: u64 = 0
+    let proof = verify.check(.{ seed: 23, trials: 2000, name: "weighted-astar-optimal" }) { mut t =>
+        let g: pulse.grid.Grid = any_weighted_grid(mut t)
+        let (optimal, _) = run(.Dijkstra, g)
+        let (weighted, _) = run(.WeightedAStar, g)
+        let held: bool = weighted.cost == optimal.cost
+        if !held && first_cells == 0 { first_cells = g.costs.len() }
+        // Shrinking only keeps smaller failing inputs, so this ends at the smallest one found.
+        if !held && g.costs.len() <= cells {
+            cells = g.costs.len()
+            optimal_cost = optimal.cost
+            weighted_cost = weighted.cost
+        }
+        held
+    }
+    proof.assert_violated()
+    assert cells < first_cells
+    assert cells <= 9
+    assert weighted_cost > optimal_cost
+}
+
+test "a 3x2 grid where weighted A* pays more than the optimum" {
+    let g: pulse.grid.Grid = pulse.grid.Grid { width: 3, height: 2, costs: [1, 2, 1, 1, 3, 1], start: 0, goal: 5 }
+    let (optimal, _) = run(.Dijkstra, g)
+    let (weighted, _) = run(.WeightedAStar, g)
+    assert weighted.cost > optimal.cost
+    assert weighted_holds(g)
 }
 
 test "presets: same seed, same grid, and search invariants" {

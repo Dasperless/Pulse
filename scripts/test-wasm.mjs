@@ -10,6 +10,7 @@ const pulse = await Pulse.load(readFileSync(new URL('../web/pulse.wasm', import.
 const GOLDEN = [
   9842123909698236158n, 16306973047343536616n, 17007552918030838270n,
   4352851381619148502n, 15259997155415648109n, 13288675119341848158n,
+  5124546284468293701n,
 ]
 const digest = (words) =>
   words.reduce((h, w) => BigInt.asUintN(64, (h ^ BigInt(w)) * 0x100000001b3n), 0xcbf29ce484222325n)
@@ -38,7 +39,7 @@ GOLDEN.forEach((expected, algo) => {
 
 // The full u64 seed range and many sessions in a row.
 for (let i = 0; i < 300; i++) {
-  const s = pulse.init(2n ** 64n - 1n - BigInt(i), i % 6, i % 3)
+  const s = pulse.init(2n ** 64n - 1n - BigInt(i), i % 7, i % 3)
   s.stepBatch(100)
   s.release()
 }

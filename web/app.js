@@ -1,7 +1,7 @@
 // Playback, scrubbing, URL-hash replay and canvas drawing. All state shown comes from pulse.wasm.
 'use strict'
 
-const ALGOS = ['quicksort', 'mergesort', 'heapsort', 'bfs', 'dijkstra', 'astar']
+const ALGOS = ['quicksort', 'mergesort', 'heapsort', 'bfs', 'dijkstra', 'astar', 'wastar']
 const PRESETS = ['maze', 'rooms', 'random']
 const MAX_SEED = (1n << 64n) - 1n
 const FLAG = { sorted: 1, frontier: 2, visited: 4, path: 8 }

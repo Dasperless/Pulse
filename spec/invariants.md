@@ -55,4 +55,15 @@ On generated grids (shrunk on failure) and on the three presets:
 4. The same seed and preset give the same grid, and the same grid gives the same trace.
 5. The maze and rooms presets always connect start and goal. Random walls may not.
 
+## Weighted A* (`tests/pathfind_tests.blood`)
+
+`wastar` (algorithm id 6) orders the open list by `g + 2h`, with `h` the Manhattan distance, and
+never reopens a closed cell. On generated grids with cell costs 1 to 9 and walls, shrunk on failure:
+
+1. The path is valid, and is found exactly when the goal is reachable.
+2. Its cost is at least Dijkstra's and at most twice Dijkstra's.
+3. The same grid gives the same trace.
+4. **The properties can fail:** "weighted A* is always optimal" is violated and shrunk to a grid of
+   at most 3x3. A fixed 3x2 grid shows the same gap.
+
 A replay link is `#seed=<u64>&algo=<name>` plus `&preset=<maze|rooms|random>` for pathfinding.

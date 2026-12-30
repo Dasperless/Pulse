@@ -20,7 +20,7 @@ pub struct Session {
     pub cursor: u64
 }
 
-/// Algorithm ids: 0 quicksort, 1 mergesort, 2 heapsort, 3 BFS, 4 Dijkstra, 5 A*.
+/// Algorithm ids: 0 quicksort, 1 mergesort, 2 heapsort, 3 BFS, 4 Dijkstra, 5 A*, 6 weighted A*.
 /// Preset ids: 0 maze, 1 rooms, 2 random; sorting ignores them.
 pub fn Session.new(seed: u64, algo: u64, preset: u64) -> Option<Session> {
     if algo < 3 {
@@ -31,8 +31,8 @@ pub fn Session.new(seed: u64, algo: u64, preset: u64) -> Option<Session> {
         pulse.sort.sort(kind, mut sorted.items.slice_mut(0, sorted.len()), mut trace)
         return .Some(Session.start(SORT_LEN, 1, move input, move trace))
     }
-    if algo > 5 || preset > 2 { return .None }
-    let kind: pulse.pathfind.Search = if algo == 3 { .Bfs } else if algo == 4 { .Dijkstra } else { .AStar }
+    if algo > 6 || preset > 2 { return .None }
+    let kind: pulse.pathfind.Search = if algo == 3 { .Bfs } else if algo == 4 { .Dijkstra } else if algo == 5 { .AStar } else { .WeightedAStar }
     let shape: pulse.grid.Preset = if preset == 0 { .Maze } else if preset == 1 { .Rooms } else { .Random }
     let g: pulse.grid.Grid = pulse.grid.generate(seed, shape, GRID_WIDTH, GRID_HEIGHT)
     let trace: pulse.events.Trace = pulse.events.Trace.new()

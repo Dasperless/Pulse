@@ -7,6 +7,9 @@ pub enum Search {
     Bfs
     Dijkstra
     AStar
+    /// A* with the estimate doubled: usually expands fewer cells, and a path costs at most
+    /// `WEIGHT` times the optimal one.
+    WeightedAStar
 }
 
 /// An open-list entry. Field order is the ordering: priority, then estimate, then cell.
@@ -18,6 +21,9 @@ priv struct Node {
 }
 
 priv const UNSEEN: u64 = std.u64.MAX
+
+/// How much weighted A* inflates the estimate; also its bound on path cost over optimal.
+pub const WEIGHT: u64 = 2
 
 priv fn distance(a: u64, b: u64) -> u64 {
     if a > b { a - b } else { b - a }
@@ -35,8 +41,9 @@ pub fn search(algo: Search, g: pulse.grid.Grid, mut trace: pulse.events.Trace) {
     trace.clear()
     match algo {
         .Bfs => breadth_first(g, mut trace)
-        .Dijkstra => best_first(g, mut trace, false)
-        .AStar => best_first(g, mut trace, true)
+        .Dijkstra => best_first(g, mut trace, 0)
+        .AStar => best_first(g, mut trace, 1)
+        .WeightedAStar => best_first(g, mut trace, WEIGHT)
     }
 }
 
@@ -66,14 +73,16 @@ priv fn breadth_first(g: pulse.grid.Grid, mut trace: pulse.events.Trace) {
     trace.path_done(false, 0, visited)
 }
 
-/// Dijkstra, or A* when `guided`. Stale open-list entries are skipped when popped.
-priv fn best_first(g: pulse.grid.Grid, mut trace: pulse.events.Trace, guided: bool) {
+/// Orders the open list by `g + weight * h`: Dijkstra at weight 0, A* at 1, weighted A* above.
+/// Closed cells are never reopened; as Manhattan distance is consistent, a path then still costs
+/// at most `weight` times the optimal one. Stale open-list entries are skipped when popped.
+priv fn best_first(g: pulse.grid.Grid, mut trace: pulse.events.Trace, weight: u64) {
     let n: u64 = g.costs.len()
     let best: Vec<u64> = Vec.filled(n, UNSEEN)
     let parent: Vec<u64> = Vec.filled(n, UNSEEN)
     let closed: Vec<bool> = Vec.filled(n, false)
     let open = std.BinaryHeap.new<std.Reverse<Node>>()
-    let first_h: u64 = if guided { manhattan(g.width, g.start, g.goal) } else { 0 }
+    let first_h: u64 = weight * manhattan(g.width, g.start, g.goal)
     best[g.start] = 0
     parent[g.start] = g.start
     open.push(std.Reverse.new(Node { f: first_h, h: first_h, cell: g.start }))
@@ -95,7 +104,7 @@ priv fn best_first(g: pulse.grid.Grid, mut trace: pulse.events.Trace, guided: bo
             if cost >= best[next] { continue }
             best[next] = cost
             parent[next] = cell
-            let h: u64 = if guided { manhattan(g.width, next, g.goal) } else { 0 }
+            let h: u64 = weight * manhattan(g.width, next, g.goal)
             open.push(std.Reverse.new(Node { f: cost + h, h: h, cell: next }))
             trace.frontier(next)
         }
