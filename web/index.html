@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pulse</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>Pulse</h1>
+    <p>Deterministic sorting and pathfinding. The same link always replays the same run.</p>
+  </header>
+
+  <form id="setup" aria-label="Run setup">
+    <label>Algorithm
+      <select id="algo">
+        <optgroup label="Sorting">
+          <option value="quicksort">Quicksort</option>
+          <option value="mergesort">Mergesort</option>
+          <option value="heapsort">Heapsort</option>
+        </optgroup>
+        <optgroup label="Pathfinding">
+          <option value="bfs">Breadth-first search</option>
+          <option value="dijkstra">Dijkstra</option>
+          <option value="astar">A*</option>
+        </optgroup>
+      </select>
+    </label>
+    <label id="preset-field">Grid
+      <select id="preset">
+        <option value="maze">Maze</option>
+        <option value="rooms">Rooms</option>
+        <option value="random">Random walls</option>
+      </select>
+    </label>
+    <label>Seed
+      <input id="seed" type="text" inputmode="numeric" autocomplete="off" spellcheck="false">
+    </label>
+    <button type="button" id="reseed">New seed</button>
+  </form>
+
+  <canvas id="stage" role="img" aria-label="Visualization of the current step"></canvas>
+
+  <div class="transport">
+    <button type="button" id="back" aria-label="Step back">&#9198;</button>
+    <button type="button" id="play">Play</button>
+    <button type="button" id="forward" aria-label="Step forward">&#9197;</button>
+    <input id="scrub" type="range" min="0" value="0" step="1" aria-label="Position in the trace">
+    <label class="speed">Speed
+      <input id="speed" type="range" min="0" max="100" value="45">
+    </label>
+  </div>
+
+  <p id="status" aria-live="polite"></p>
+  <p id="legend"></p>
+</main>
+<script src="pulse.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

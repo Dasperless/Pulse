@@ -1,0 +1,133 @@
+/// Invariant tests for `pulse.grid` and `pulse.pathfind`.
+namespace pulse.pathfind_tests
+
+priv fn searches() -> Vec<pulse.pathfind.Search> {
+    [.Bfs, .Dijkstra, .AStar]
+}
+
+priv struct Outcome {
+    found: bool
+    cost: u64
+    path: Vec<u64>
+}
+
+priv fn run(algo: pulse.pathfind.Search, g: pulse.grid.Grid) -> (Outcome, Vec<pulse.events.Event>) {
+    let trace: pulse.events.Trace = pulse.events.Trace.new()
+    pulse.pathfind.search(algo, g, mut trace)
+    let path: Vec<u64> = []
+    let found: bool = false
+    let cost: u64 = 0
+    for e in trace.events {
+        match e {
+            .Path(i) => path.push(i)
+            .PathDone(f, c, _) => {
+                found = f == 1
+                cost = c
+            }
+            _ => {}
+        }
+    }
+    (Outcome { found: found, cost: cost, path: path }, trace.events.clone())
+}
+
+priv fn adjacent(width: u64, a: u64, b: u64) -> bool {
+    pulse.pathfind.manhattan(width, a, b) == 1
+}
+
+/// A path goes from start to goal over open neighbours, and its cost is what it claims.
+priv fn path_is_valid(g: pulse.grid.Grid, o: Outcome) -> bool {
+    if !o.found { return o.path.is_empty() }
+    if o.path.is_empty() || o.path[0] != g.start || o.path[o.path.len() - 1] != g.goal { return false }
+    let cost: u64 = 0
+    for k in 1..o.path.len() {
+        if !adjacent(g.width, o.path[k - 1], o.path[k]) || g.costs[o.path[k]] == pulse.grid.WALL { return false }
+        cost += g.costs[o.path[k]]
+    }
+    cost == o.cost
+}
+
+/// An independent oracle for reachability: flood fill with a plain stack.
+priv fn reachable(g: pulse.grid.Grid) -> bool {
+    let seen: Vec<bool> = Vec.filled(g.costs.len(), false)
+    let stack: Vec<u64> = [g.start]
+    seen[g.start] = true
+    while !stack.is_empty() {
+        let cell: u64 = stack.pop() ?? 0
+        for next in pulse.grid.neighbours(g.width, g.height, cell) {
+            if !seen[next] && g.costs[next] != pulse.grid.WALL {
+                seen[next] = true
+                stack.push(next)
+            }
+        }
+    }
+    seen[g.goal]
+}
+
+priv fn holds(g: pulse.grid.Grid) -> bool {
+    let (bfs, _) = run(.Bfs, g)
+    let (dijkstra, _) = run(.Dijkstra, g)
+    let (astar, _) = run(.AStar, g)
+    let expected: bool = reachable(g)
+    for algo in searches() {
+        let (o, events) = run(algo, g)
+        let (_, again) = run(algo, g)
+        if o.found != expected || events != again || !path_is_valid(g, o) { return false }
+    }
+    // Every cost here is 1, so all three find paths of the same length.
+    bfs.cost == dijkstra.cost && astar.cost == dijkstra.cost
+}
+
+/// A small grid with arbitrary walls; shrinks toward a tiny open one.
+priv fn any_grid(mut t: std.Tape) -> pulse.grid.Grid {
+    let width: u64 = 2 + t.pick(9)
+    let height: u64 = 2 + t.pick(9)
+    let costs: Vec<u64> = []
+    for _ in 0..width * height {
+        costs.push(if t.pick(4) == 3 { pulse.grid.WALL } else { 1 })
+    }
+    let goal: u64 = width * height - 1
+    costs[0] = 1
+    costs[goal] = 1
+    pulse.grid.Grid { width: width, height: height, costs: costs, start: 0, goal: goal }
+}
+
+test "property: search invariants on generated grids" {
+    verify.property(.{ seed: 21, trials: 500, name: "search" }) { mut t =>
+        holds(any_grid(mut t))
+    }
+}
+
+test "presets: same seed, same grid, and search invariants" {
+    for seed in 0..40u64 {
+        for preset in [pulse.grid.Preset.Maze, pulse.grid.Preset.Rooms, pulse.grid.Preset.Random] {
+            let g: pulse.grid.Grid = pulse.grid.generate(seed, preset, 41, 25)
+            let same: pulse.grid.Grid = pulse.grid.generate(seed, preset, 41, 25)
+            assert g.costs == same.costs
+            assert g.costs[g.start] == 1 && g.costs[g.goal] == 1
+            assert holds(g)
+        }
+    }
+}
+
+test "maze and rooms presets always connect start and goal" {
+    for seed in 0..300u64 {
+        assert reachable(pulse.grid.generate(seed, .Maze, 41, 25))
+        assert reachable(pulse.grid.generate(seed, .Rooms, 41, 25))
+    }
+}
+
+test "a walled-off goal is reported missing" {
+    let g: pulse.grid.Grid = pulse.grid.Grid { width: 3, height: 1, costs: [1, 0, 1], start: 0, goal: 2 }
+    for algo in searches() {
+        let (o, _) = run(algo, g)
+        assert !o.found && o.path.is_empty()
+    }
+}
+
+test "start equal to goal is a one-cell path of cost 0" {
+    let g: pulse.grid.Grid = pulse.grid.Grid { width: 1, height: 1, costs: [1], start: 0, goal: 0 }
+    for algo in searches() {
+        let (o, _) = run(algo, g)
+        assert o.found && o.cost == 0 && o.path == [0]
+    }
+}

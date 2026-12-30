@@ -1,6 +1,6 @@
 # Pulse invariants
 
-## Verified in Milestone 1 (`tests/prop_sort.blood`)
+## Verified in Milestone 1 (`tests/prop_sort_tests.blood`)
 
 For Quicksort, Mergesort and Heapsort, on empty, singleton, sorted, reverse-sorted,
 duplicate-heavy, seeded random and generated inputs:
@@ -33,17 +33,26 @@ The helpers that touch the array state their bounds as `requires` contracts. In 
 are checked at run time (`requires_violation`). A `where` refinement can only mention `self`, so it
 cannot express "less than this array's length".
 
-## Later milestones (not implemented)
+## Verified in Milestone 2 (`tests/session_tests.blood`, `scripts/test-wasm.mjs`)
 
-Pathfinding (Milestone 3):
+1. **Batch independence:** any split of `step_batch(n)` calls reaches the same state as one call.
+2. **Scrubbing:** `seek(k)`, forwards or backwards, equals replaying the first `k` events.
+3. **Export:** `export_trace` is the trace, four `u32` words per event, and the same seed gives the same words.
+4. **Native and WebAssembly agree:** golden trace digests for seed 42 are checked in both builds.
 
-- A returned path starts at the start, ends at the goal, moves between neighbours and avoids walls.
-- `Dijkstra` and `A*` (admissible heuristic) return paths of equal cost; `BFS` does too on unit costs.
-- A path is reported missing only when the goal is unreachable.
-- The same seed and preset give the same grid and the same trace.
+The Wasm surface is `init(seed, algo, preset)`, which returns a handle, then `step_batch`, `seek`,
+`export_trace`, `info`, `view` and `release`. The logic is in `src/session.blood`; `src/wasm.blood`
+only wraps it.
 
-WASM replay (Milestone 2):
+## Verified in Milestone 3 (`tests/pathfind_tests.blood`)
 
-- `init(seed, algo)` followed by any split of `step_batch(n)` calls yields the same events as one native run.
-- `export_trace()` equals the native trace for the same seed.
-- Scrubbing to step `k` equals replaying the first `k` events.
+On generated grids (shrunk on failure) and on the three presets:
+
+1. A returned path starts at the start, ends at the goal, moves between neighbours and avoids walls,
+   and its reported cost is the sum of the cells it enters.
+2. BFS, Dijkstra and A* (Manhattan distance) return paths of equal cost on unit-cost grids.
+3. A path is reported missing only when a separate flood fill cannot reach the goal.
+4. The same seed and preset give the same grid, and the same grid gives the same trace.
+5. The maze and rooms presets always connect start and goal. Random walls may not.
+
+A replay link is `#seed=<u64>&algo=<name>` plus `&preset=<maze|rooms|random>` for pathfinding.

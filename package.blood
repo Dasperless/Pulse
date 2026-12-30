@@ -2,6 +2,7 @@ Package {
     name: "pulse"
     version: "0.1.0"
     caps: []
+    ffi: Ffi { symbols: ["init", "step_batch", "seek", "export_trace", "info", "view", "release"] }
     test_caps: [.Stdio]
     test_deps: [Dep { name: "verify", source: .Blood }]
 }

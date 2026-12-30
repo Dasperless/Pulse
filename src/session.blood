@@ -1,0 +1,99 @@
+/// One replayable run: the input, its full trace, and a cursor into it. The browser drives this
+/// through `pulse.wasm`; everything here is pure and tested natively.
+namespace pulse.session
+
+pub const SORT_LEN: u64 = 64
+pub const SORT_BOUND: u64 = 100
+pub const GRID_WIDTH: u64 = 41
+pub const GRID_HEIGHT: u64 = 25
+
+/// Words per event in an exported trace: a tag and up to three operands.
+pub const WORDS: u64 = 4
+
+pub struct Session {
+    pub width: u64
+    pub height: u64
+    pub initial: Vec<u64>
+    pub values: Vec<u64>
+    pub flags: Vec<u64>
+    pub trace: pulse.events.Trace
+    pub cursor: u64
+}
+
+/// Algorithm ids: 0 quicksort, 1 mergesort, 2 heapsort, 3 BFS, 4 Dijkstra, 5 A*.
+/// Preset ids: 0 maze, 1 rooms, 2 random; sorting ignores them.
+pub fn Session.new(seed: u64, algo: u64, preset: u64) -> Option<Session> {
+    if algo < 3 {
+        let kind: pulse.sort.Algorithm = if algo == 0 { .Quicksort } else if algo == 1 { .Mergesort } else { .Heapsort }
+        let input: Vec<u64> = pulse.rng.random_array(seed, SORT_LEN, SORT_BOUND)
+        let sorted: Vec<u64> = input.clone()
+        let trace: pulse.events.Trace = pulse.events.Trace.new()
+        pulse.sort.sort(kind, mut sorted.items.slice_mut(0, sorted.len()), mut trace)
+        return .Some(Session.start(SORT_LEN, 1, move input, move trace))
+    }
+    if algo > 5 || preset > 2 { return .None }
+    let kind: pulse.pathfind.Search = if algo == 3 { .Bfs } else if algo == 4 { .Dijkstra } else { .AStar }
+    let shape: pulse.grid.Preset = if preset == 0 { .Maze } else if preset == 1 { .Rooms } else { .Random }
+    let g: pulse.grid.Grid = pulse.grid.generate(seed, shape, GRID_WIDTH, GRID_HEIGHT)
+    let trace: pulse.events.Trace = pulse.events.Trace.new()
+    pulse.pathfind.search(kind, g, mut trace)
+    .Some(Session.start(GRID_WIDTH, GRID_HEIGHT, g.costs.clone(), move trace))
+}
+
+priv fn Session.start(width: u64, height: u64, move initial: Vec<u64>, move trace: pulse.events.Trace) -> Session {
+    let values: Vec<u64> = initial.clone()
+    let flags: Vec<u64> = Vec.filled(initial.len(), 0)
+    Session { width: width, height: height, initial: initial, values: values, flags: flags, trace: trace, cursor: 0 }
+}
+
+/// Applies up to `n` further events and returns how many were applied.
+pub fn Session.step(mut s: Session, n: u64) -> u64 {
+    let count: u64 = std.num.min(n, s.trace.events.len() - s.cursor)
+    for _ in 0..count {
+        let e: pulse.events.Event = s.trace.events[s.cursor]
+        pulse.events.apply(mut s.values.items.slice_mut(0, s.values.len()), e)
+        pulse.events.mark(mut s.flags.items.slice_mut(0, s.flags.len()), e)
+        s.cursor += 1
+    }
+    count
+}
+
+/// Moves to the state after the first `k` events (clamped to the trace length).
+pub fn Session.seek(mut s: Session, k: u64) {
+    if k < s.cursor {
+        for i in 0..s.values.len() {
+            s.values[i] = s.initial[i]
+            s.flags[i] = 0
+        }
+        s.cursor = 0
+    }
+    let _ = s.step(k - s.cursor)
+}
+
+/// Writes `[tag, a, b, c]` per event, as many whole events as fit, and returns the event count.
+/// Tags follow the declaration order of `pulse.events.Event`.
+pub fn encode(events: [pulse.events.Event], mut out: [u32]) -> u64 {
+    let room: u64 = std.num.min(events.len(), out.len() / WORDS)
+    for k in 0..room {
+        let (tag, a, b, c) = words(events[k])
+        out[k * WORDS] = tag.to_u32()
+        out[k * WORDS + 1] = a.to_u32()
+        out[k * WORDS + 2] = b.to_u32()
+        out[k * WORDS + 3] = c.to_u32()
+    }
+    events.len()
+}
+
+priv fn words(e: pulse.events.Event) -> (u64, u64, u64, u64) {
+    match e {
+        .Compare(i, j) => (0, i, j, 0)
+        .Swap(i, j) => (1, i, j, 0)
+        .Set(i, v) => (2, i, v, 0)
+        .MarkSorted(i) => (3, i, 0, 0)
+        .Done(c, s, w) => (4, c, s, w)
+        .Frontier(i) => (5, i, 0, 0)
+        .Visit(i) => (6, i, 0, 0)
+        .Path(i) => (7, i, 0, 0)
+        .PathDone(f, c, v) => (8, f, c, v)
+    }
+}

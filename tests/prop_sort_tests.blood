@@ -69,6 +69,10 @@ priv fn is_well_formed(events: [pulse.events.Event], n: u64) -> bool {
                 if k != events.len() - 1 { return false }
                 if c != comparisons || s != swaps || w != writes { return false }
             }
+            .Frontier(_) => { return false }
+            .Visit(_) => { return false }
+            .Path(_) => { return false }
+            .PathDone(_, _, _) => { return false }
         }
     }
     for m in marked {
